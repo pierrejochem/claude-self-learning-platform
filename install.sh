@@ -56,10 +56,19 @@ FETCHED=0
 if [ -z "$ROOT" ]; then
   FETCHED=1
   echo "Fetching ${CLP_REPO}@${CLP_REF} ..."
-  if command -v git >/dev/null 2>&1; then
+  if [ -n "${CLP_NO_PULL:-}" ] && [ -f "$CLP_HOME/install.sh" ]; then
+    echo "  --no-pull: using the sources already in $CLP_HOME"
+  elif command -v git >/dev/null 2>&1; then
     if [ -d "$CLP_HOME/.git" ]; then
       # no --depth here: the branch must stay fast-forwardable for the auto-updater
       if [ -f "$CLP_HOME/.git/shallow" ]; then git -C "$CLP_HOME" fetch --quiet --unshallow origin || true; fi
+      # commits made on a detached HEAD would be lost by switching away
+      if ! git -C "$CLP_HOME" symbolic-ref -q HEAD >/dev/null \
+        && [ -z "$(git -C "$CLP_HOME" for-each-ref --contains HEAD)" ]; then
+        backup="clp-backup-$(git -C "$CLP_HOME" rev-parse --short HEAD)"
+        git -C "$CLP_HOME" branch "$backup"
+        echo "warning: local commits kept on branch $backup in $CLP_HOME" >&2
+      fi
       if git -C "$CLP_HOME" ls-remote --exit-code --heads origin "$CLP_REF" >/dev/null 2>&1; then
         # a tag or single-branch clone does not track this branch yet
         spec="+refs/heads/$CLP_REF:refs/remotes/origin/$CLP_REF"
@@ -93,6 +102,15 @@ fi
 
 # shellcheck source=lib/common.sh
 . "$ROOT/lib/common.sh"
+
+# A pinned release from before 1.1.0 has an older library: let its own installer run.
+if ! declare -F clp_opt_get >/dev/null; then
+  old_args=()
+  for arg in ${ARGS[@]+"${ARGS[@]}"}; do
+    case "$arg" in --no-link|--no-claude-md) old_args+=("$arg") ;; esac
+  done
+  exec bash "$ROOT/install.sh" ${old_args[@]+"${old_args[@]}"}
+fi
 
 # Re-running from a checkout updates it first, then restarts with the new installer.
 if [ "$FETCHED" -eq 0 ] && [ -e "$ROOT/.git" ]; then

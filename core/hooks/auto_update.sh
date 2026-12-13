@@ -39,7 +39,9 @@ main() {
   [ -n "$branch" ] && [ "$(git -C "$root" symbolic-ref -q --short HEAD)" = "$branch" ] || return 0
   clp_self_update "$root"
   [ -z "$(git -C "$root" status --porcelain --untracked-files=no)" ] || return 0
-  [ -z "$(git -C "$root" status --porcelain -- core stacks lib bin install.sh VERSION)" ] || return 0
+  # explicit flags: the user's git config or ignore files must not hide anything that gets installed
+  [ -z "$(git -C "$root" status --porcelain --untracked-files=all --ignored -- core stacks lib bin install.sh VERSION \
+    | grep -v '\.DS_Store$')" ] || return 0
   head="$(git -C "$root" rev-parse HEAD)"
   [ "$head" = "$(git -C "$root" rev-parse -q --verify '@{u}')" ] || return 0
   [ "$head" != "$(cat "$HUB/.installed-rev" 2>/dev/null)" ] || return 0

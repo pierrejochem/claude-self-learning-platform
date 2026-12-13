@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.1
+- Pinning a release older than 1.1.0 works again (`CLP_REF=v1.0.0`).
+- The auto-updater also sees untracked and ignored files hidden by git settings.
+- Commits on a detached HEAD are kept on a `clp-backup-*` branch.
+- `--no-pull` works for the one-line installer.
+
 ## 1.1.0
 - Stop hook: asks for `/learn` once per session after project files changed (projects with `.agent/`).
 - Daily background auto-update; re-running `install.sh` pulls the checkout first.
