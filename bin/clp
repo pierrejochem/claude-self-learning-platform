@@ -32,6 +32,8 @@ Platform commands:
   list                list registered projects
   check-hub           privacy scan of the central shared patterns
   doctor              verify the installation
+  usage [--days N] [--propose]
+                      token use across all projects; --propose writes proposals
   update              pull the latest platform version and re-install
   uninstall [--purge] remove the platform (knowledge is kept without --purge)
   version
@@ -371,6 +373,21 @@ cmd_check_hub() {
     clp_log "FAILED: fix the findings above before sharing patterns."; return 1; fi
 }
 
+cmd_usage() {
+  local days=30 propose=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --propose) propose=1 ;;
+      --days) days="${2:-}"; shift ;;
+      *) clp_die "unknown option: $1" ;;
+    esac
+    shift
+  done
+  case "$days" in ''|*[!0-9]*) clp_die "--days needs a number" ;; esac
+  command -v python3 >/dev/null 2>&1 || clp_die "python3 is required"
+  python3 -I "$CLP_ROOT/lib/usage.py" "$CLAUDE_HOME" "$CLP_HUB" "$days" "$propose"
+}
+
 cmd_doctor() {
   local fails=0 root
   ok()   { printf '  ok    %s\n' "$1"; }
@@ -383,7 +400,7 @@ cmd_doctor() {
     if [ -f "$CLAUDE_HOME/agents/$a.md" ]; then ok "agent $a"; else bad "agent $a missing (run install.sh)"; fi
   done
   local s
-  for s in project-onboard learn retrospective knowledge-review cross-project-synthesis agent-evaluation; do
+  for s in project-onboard learn retrospective knowledge-review cross-project-synthesis agent-evaluation token-review; do
     if [ -f "$CLAUDE_HOME/skills/$s/SKILL.md" ]; then ok "skill /$s"; else bad "skill /$s missing"; fi
   done
   if grep -Fq "$CLP_BEGIN" "$CLAUDE_HOME/CLAUDE.md" 2>/dev/null; then ok "global rules present in $(tilde "$CLAUDE_HOME")/CLAUDE.md"; else bad "global rules block missing in CLAUDE.md"; fi
@@ -425,6 +442,7 @@ main() {
     check) cmd_check "$@" ;;
     check-hub) cmd_check_hub ;;
     doctor) cmd_doctor ;;
+    usage) cmd_usage "$@" ;;
     update) cmd_update ;;
     uninstall) exec "$CLP_ROOT/uninstall.sh" "$@" ;;
     version|--version|-v) printf 'clp %s\n' "$CLP_VERSION" ;;

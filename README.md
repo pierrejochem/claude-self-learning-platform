@@ -16,7 +16,7 @@ Needs `bash`, and `git` (or `curl` + `tar`). Works on Linux and macOS. Fork? Set
 
 ## Hooks and updates
 
-- **`/learn` hook:** in projects with `.agent/`, Claude is asked once per session to run `/learn` after it changed project files with its edit tools. Off: `--no-hooks`.
+- **`/learn` hook:** in projects with `.agent/`, Claude is asked once per session to run `/learn` after substantial work (two files, three edits, or an edit plus a failed tool call). Off: `--no-hooks`.
 - **Auto-update:** at session start, at most once a day, in the background. It only installs published commits of the branch you installed from, with a clean tree; a pinned tag stays put. It runs code from the repository unattended (see [SECURITY.md](SECURITY.md)). Off: `--no-auto-update`.
 - Running `install.sh` again updates the checkout and the installation.
 
@@ -38,11 +38,13 @@ claude              # then run /project-onboard
 | `/knowledge-review` | audit stale, duplicate or unsupported knowledge |
 | `/cross-project-synthesis` | derive abstracted patterns from several projects |
 | `/agent-evaluation` | measure whether a change really helped |
+| `/token-review` | find token sinks across all projects, apply approved savings |
 
 | Shell command | Purpose |
 |---|---|
 | `clp init [path] [--stack a,b]` | set up a project (auto-detects stacks) |
 | `clp status` / `clp check` | knowledge overview / validate entries and scan for secrets |
+| `clp usage [--days N] [--propose]` | token use of all projects, from local transcripts |
 | `clp check-hub` | privacy scan of the central shared patterns |
 | `clp stacks` / `clp new-stack <id>` | list / add language profiles |
 | `clp list` / `clp doctor` / `clp update` | registry / health check / upgrade |

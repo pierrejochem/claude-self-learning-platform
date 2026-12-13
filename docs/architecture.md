@@ -16,7 +16,7 @@
 ```
 
 ## Layers
-1. **Execution**: Claude Code with the five agents and six skills installed under `~/.claude/`.
+1. **Execution**: Claude Code with the five agents and seven skills installed under `~/.claude/`.
 2. **Project knowledge**: `.agent/` in each repository. Local, versioned, reviewed.
 3. **Central hub**: `~/.claude/learning-hub/`. Generic patterns only, plus stack profiles and the project registry.
 4. **Stack profiles**: data, not code. A stack is `stack.yml` (detection, commands) + `guidelines.md`. New languages need no change to the core.
