@@ -163,6 +163,39 @@ tagged() { HOME="$H4" CLAUDE_HOME="$H4/.claude" CLP_BIN_DIR="$H4/bin" CLP_HOME="
 tagged v1 >/dev/null 2>&1; tagged main >/dev/null 2>&1
 assert "switching from a tag to a branch keeps updates working" git -C "$H4/clp" rev-parse --verify -q '@{u}'
 
+echo "== update: pinning, hidden files, detached commits"
+G -C "$cl" checkout -q main; G -C "$cl" reset -q --hard '@{u}'; again
+G -C "$cl" config status.showUntrackedFiles no
+echo "info/exclude" > /dev/null; echo '*.swp' >> "$cl/.git/info/exclude"
+mkdir -p "$cl/core/skills/draft"; echo UNFINISHED > "$cl/core/skills/draft/SKILL.md"; release 9.1.0; again
+assert "untracked file hidden by git config is not installed" test ! -e "$H2/.claude/skills/draft"
+rm -r "$cl/core/skills/draft"; echo swap > "$cl/core/agents/x.swp"; release 9.1.1; again
+assert "ignored file is not installed" test ! -e "$H2/.claude/agents/x.swp"
+rm "$cl/core/agents/x.swp"; touch "$cl/core/agents/.DS_Store"; echo .DS_Store >> "$cl/.git/info/exclude"; again
+assert ".DS_Store does not block the update" grep -q "$(git -C "$cl" rev-parse HEAD)" "$H2/.claude/learning-hub/.installed-rev"
+
+# a release from before 1.1.0: its library lacks the new helpers, its installer rejects new flags
+G -C "$SRC" checkout -q -b old
+printf 'CLAUDE_HOME="${CLAUDE_HOME:-$HOME/.claude}"\n' > "$SRC/lib/common.sh"
+printf '#!/usr/bin/env bash\nfor a in "$@"; do case "$a" in --no-link|--no-claude-md) ;; *) exit 2 ;; esac; done\nmkdir -p "$HOME"; echo "$*" > "$HOME/old-installed"\n' > "$SRC/install.sh"
+G -C "$SRC" commit -qam old; G -C "$SRC" tag v0.9; G -C "$SRC" checkout -q main
+pin() { HOME="$TMP/home5" CLAUDE_HOME="$TMP/home5/.claude" CLP_BIN_DIR="$TMP/home5/bin" CLP_HOME="$TMP/home5/clp" CLP_REPO=t/clp \
+  CLP_REF=v0.9 CLP_NO_PULL="" GIT_CONFIG_GLOBAL="$GC" bash -s -- "$@" < "$SRC/install.sh"; }
+assert "pinning an older release installs it" pin --no-hooks --no-link
+assert "older installer gets only flags it knows" grep -qx -- '--no-link' "$TMP/home5/old-installed"
+
+G -C "$H3/clp" reset -q --hard origin/main; G -C "$H3/clp" checkout -q --detach
+( cd "$H3/clp" && echo mine > detached.txt && G add detached.txt && G commit -qm detached-work )
+lost="$(git -C "$H3/clp" rev-parse HEAD)"; release 9.1.2; piped >"$TMP/piped.log" 2>&1
+assert "detached commit stays on a branch" bash -c "git -C '$H3/clp' branch --contains $lost | grep -q clp-backup"
+assert "installer names the backup branch" grep -q 'clp-backup' "$TMP/piped.log"
+
+release 9.1.3
+piped_nopull() { HOME="$H3" CLAUDE_HOME="$H3/.claude" CLP_BIN_DIR="$H3/bin" CLP_HOME="$H3/clp" CLP_REPO=t/clp \
+  CLP_NO_PULL="" GIT_CONFIG_GLOBAL="$GC" bash -s -- --no-pull < "$SRC/install.sh"; }
+piped_nopull >/dev/null 2>&1
+assert "--no-pull works for the one-line installer" grep -q '9.1.2' "$H3/clp/VERSION"
+
 echo "== hooks: robustness"
 cmd_for() { python3 -I -c 'import json,sys
 d=json.load(open(sys.argv[1]))
