@@ -125,6 +125,23 @@ clp_remove_block() {
   clp_log "  - platform block removed from $target"
 }
 
+# Fast-forward a git checkout of the platform. Leaves it alone when detached
+# (pinned tag), without upstream, or with local changes. Never fails the caller.
+clp_self_update() { # root
+  local root="$1"
+  [ -z "${CLP_NO_PULL:-}" ] && [ -e "$root/.git" ] && command -v git >/dev/null 2>&1 || return 0
+  git -C "$root" symbolic-ref -q HEAD >/dev/null 2>&1 || return 0
+  git -C "$root" rev-parse -q --verify '@{u}' >/dev/null 2>&1 || return 0
+  if [ -n "$(git -C "$root" status --porcelain --untracked-files=no)" ]; then
+    clp_warn "$root has local changes; not pulling"; return 0
+  fi
+  GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o BatchMode=yes -o ConnectTimeout=10}" \
+    git -C "$root" pull --ff-only --quiet || clp_warn "could not update $root; using the current version"
+}
+
+# ---- options remembered between runs: "key=value" ----------------------------
+clp_opt_get() { [ -f "$CLP_HUB/.options" ] && sed -n "s/^$1=//p" "$CLP_HUB/.options"; return 0; }
+
 # ---- tiny "key: value" reader for stack.yml (repeated keys allowed) ----------
 clp_yml_values() { # file key
   awk -v k="$2" '

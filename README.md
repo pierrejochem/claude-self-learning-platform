@@ -14,6 +14,14 @@ curl -fsSL https://raw.githubusercontent.com/pierrejochem/claude-self-learning-p
 
 Needs `bash`, and `git` (or `curl` + `tar`). Works on Linux and macOS. Fork? Set `CLP_REPO=youruser/claude-self-learning-platform`. Pin a version with `CLP_REF=v1.0.0`.
 
+## Hooks and updates
+
+- **`/learn` hook:** in projects with `.agent/`, Claude is asked once per session to run `/learn` after it changed project files with its edit tools. Off: `--no-hooks`.
+- **Auto-update:** at session start, at most once a day, in the background. It only installs published commits of the branch you installed from, with a clean tree; a pinned tag stays put. It runs code from the repository unattended (see [SECURITY.md](SECURITY.md)). Off: `--no-auto-update`.
+- Running `install.sh` again updates the checkout and the installation.
+
+Both hooks need `python3`. Pass options with `curl ... | bash -s -- --no-auto-update`.
+
 ## Use
 
 ```sh

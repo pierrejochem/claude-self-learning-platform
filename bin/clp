@@ -389,6 +389,13 @@ cmd_doctor() {
   if grep -Fq "$CLP_BEGIN" "$CLAUDE_HOME/CLAUDE.md" 2>/dev/null; then ok "global rules present in $(tilde "$CLAUDE_HOME")/CLAUDE.md"; else bad "global rules block missing in CLAUDE.md"; fi
   [ -d "$CLP_HUB/shared-patterns" ] && ok "hub $(tilde "$CLP_HUB")" || bad "hub missing"
   [ -f "$CLP_MANIFEST" ] && ok "manifest ($(wc -l < "$CLP_MANIFEST" | tr -d ' ') files tracked)" || bad "manifest missing"
+  local key label
+  for key in "hooks:/learn hook" "auto_update:auto-update"; do
+    label="${key#*:}"; key="${key%%:*}"
+    if [ "$(clp_opt_get "$key")" = "0" ]; then note "$label disabled"
+    elif grep -Fq "hooks/$([ "$key" = hooks ] && echo learn_on_stop.py || echo auto_update.sh)" "$CLAUDE_HOME/settings.json" 2>/dev/null; then ok "$label registered"
+    else bad "$label not registered (run install.sh; needs python3)"; fi
+  done
   local n; n="$(stack_ids | wc -l | tr -d ' ')"
   [ "$n" -gt 0 ] && ok "$n stack profiles" || bad "no stack profiles"
   if [ -f "$CLP_HUB/.platform-root" ]; then root="$(cat "$CLP_HUB/.platform-root")"; note "platform sources: $root"; fi
@@ -403,7 +410,7 @@ cmd_update() {
   [ -d "$CLP_ROOT/.git" ] || clp_die "$CLP_ROOT is not a git checkout; re-run the one-line installer instead"
   command -v git >/dev/null 2>&1 || clp_die "git is required"
   git -C "$CLP_ROOT" pull --ff-only
-  "$CLP_ROOT/install.sh"
+  "$CLP_ROOT/install.sh" --no-pull
 }
 
 main() {

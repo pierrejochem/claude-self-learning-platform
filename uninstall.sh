@@ -4,11 +4,14 @@ set -euo pipefail
 SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/common.sh
 . "$SELF/lib/common.sh"
-CLP_BIN_DIR="${CLP_BIN_DIR:-$HOME/.local/bin}"
+CLP_BIN_DIR="${CLP_BIN_DIR:-$(clp_opt_get bin_dir)}"; CLP_BIN_DIR="${CLP_BIN_DIR:-$HOME/.local/bin}"
 PURGE=0
 [ "${1:-}" = "--purge" ] && PURGE=1
 
 echo "Uninstalling Claude Self-Learning Platform"
+if command -v python3 >/dev/null 2>&1; then
+  python3 -I "$SELF/lib/settings_hooks.py" "$CLAUDE_HOME/settings.json" "$CLP_HUB/hooks" 0 0 || true
+fi
 if [ -f "$CLP_MANIFEST" ]; then
   while IFS="$(printf '\t')" read -r hash path; do
     [ -n "${path:-}" ] || continue
@@ -24,7 +27,8 @@ if [ -f "$CLP_MANIFEST" ]; then
 fi
 clp_remove_block "$CLAUDE_HOME/CLAUDE.md"
 if [ -L "$CLP_BIN_DIR/clp" ]; then rm -f "$CLP_BIN_DIR/clp"; echo "  - $CLP_BIN_DIR/clp"; fi
-rm -f "$CLP_HUB/.platform-root"
+rm -f "$CLP_HUB/.platform-root" "$CLP_HUB/.options" "$CLP_HUB/.installed-rev" "$CLP_HUB/.last-update-check" "$CLP_HUB/update.log"
+rm -rf "$CLP_HUB/state"
 
 if [ "$PURGE" -eq 1 ]; then
   rm -rf "$CLP_HUB"; echo "  - $CLP_HUB (purged, including all central knowledge)"
