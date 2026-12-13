@@ -1,0 +1,7 @@
+id: rust
+name: Rust
+detect: Cargo.toml
+build: cargo build --all-targets
+test: cargo test --all
+lint: cargo clippy --all-targets -- -D warnings
+format: cargo fmt --all -- --check

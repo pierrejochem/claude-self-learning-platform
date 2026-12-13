@@ -1,0 +1,11 @@
+id: python
+name: Python
+detect: pyproject.toml
+detect: requirements.txt
+detect: setup.py
+detect: Pipfile
+build: python -m build
+test: pytest
+lint: ruff check .
+lint: mypy .
+format: ruff format --check .

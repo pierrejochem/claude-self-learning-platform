@@ -1,0 +1,428 @@
+#!/usr/bin/env bash
+# clp -- command line helper of the Claude Self-Learning Platform
+set -euo pipefail
+
+_src="${BASH_SOURCE[0]}"
+while [ -L "$_src" ]; do
+  _d="$(cd "$(dirname "$_src")" && pwd)"
+  _src="$(readlink "$_src")"
+  case "$_src" in /*) ;; *) _src="$_d/$_src" ;; esac
+done
+CLP_ROOT="$(cd "$(dirname "$_src")/.." && pwd)"
+# shellcheck source=../lib/common.sh
+. "$CLP_ROOT/lib/common.sh"
+CLP_VERSION="$(cat "$CLP_ROOT/VERSION" 2>/dev/null || echo dev)"
+
+usage() {
+  cat <<USAGE
+clp ${CLP_VERSION} - Claude Self-Learning Platform
+
+Usage: clp <command> [options]
+
+Project commands (run inside a repository or pass a path):
+  init [path] [--id ID] [--name NAME] [--stack a,b] [--no-claude-md]
+                      detect stacks, create .agent/, register the project
+  detect [path]       print the detected stack ids
+  status [path]       knowledge entries by status, pending proposals
+  check [path]        validate .agent/ entries and scan for secrets
+
+Platform commands:
+  stacks              list known stack profiles
+  new-stack ID        scaffold a custom stack profile in stacks.d/
+  list                list registered projects
+  check-hub           privacy scan of the central shared patterns
+  doctor              verify the installation
+  update              pull the latest platform version and re-install
+  uninstall [--purge] remove the platform (knowledge is kept without --purge)
+  version
+USAGE
+}
+
+tilde() { case "$1" in "$HOME"/*) printf '~%s' "${1#"$HOME"}" ;; *) printf '%s' "$1" ;; esac; }
+today() { date +%Y-%m-%d; }
+
+# ---- stacks ------------------------------------------------------------------
+stack_roots() {
+  [ -d "$CLP_HUB/stacks.d" ] && printf '%s\n' "$CLP_HUB/stacks.d"
+  if [ -d "$CLP_HUB/stacks" ]; then printf '%s\n' "$CLP_HUB/stacks"; else printf '%s\n' "$CLP_ROOT/stacks"; fi
+  return 0
+}
+
+stack_dir() { # id -> directory (stacks.d wins over managed stacks)
+  local r
+  while IFS= read -r r; do
+    if [ -f "$r/$1/stack.yml" ]; then printf '%s\n' "$r/$1"; return 0; fi
+  done < <(stack_roots)
+  return 1
+}
+
+stack_ids() {
+  local r d id seen=" "
+  while IFS= read -r r; do
+    for d in "$r"/*/; do
+      [ -f "${d}stack.yml" ] || continue
+      id="$(basename "$d")"
+      [ "$id" = "_template" ] && continue
+      case "$seen" in *" $id "*) continue ;; esac
+      seen="$seen$id "
+      printf '%s\n' "$id"
+    done
+  done < <(stack_roots) | sort
+}
+
+find_files() { # root name  (depth<=3, skipping vendored/build dirs)
+  find "$1" -maxdepth 3 \( -name node_modules -o -name .git -o -name target -o -name build \
+    -o -name dist -o -name .venv -o -name venv -o -name .gradle -o -name __pycache__ \) -prune \
+    -o -name "$2" -type f -print 2>/dev/null
+}
+
+stack_matches() { # dir project
+  local yml="$1/stack.yml" proj="$2" pat spec file rx hit f any=0
+  while IFS= read -r pat; do
+    [ -n "$pat" ] || continue
+    if [ -n "$(find_files "$proj" "$pat" | head -n 1)" ]; then any=1; break; fi
+  done < <(clp_yml_values "$yml" detect)
+  [ "$any" -eq 1 ] || return 1
+  while IFS= read -r spec; do
+    [ -n "$spec" ] || continue
+    file="${spec%%|*}"; rx="${spec#*|}"; hit=0
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      if grep -Eq -- "$rx" "$f" 2>/dev/null; then hit=1; break; fi
+    done < <(find_files "$proj" "$file")
+    [ "$hit" -eq 1 ] || return 1
+  done < <(clp_yml_values "$yml" detect_contains)
+  return 0
+}
+
+detect_stacks() { # project -> ids, one per line
+  local id d
+  while IFS= read -r id; do
+    d="$(stack_dir "$id")" || continue
+    if stack_matches "$d" "$1"; then printf '%s\n' "$id"; fi
+  done < <(stack_ids)
+}
+
+# ---- registry ----------------------------------------------------------------
+registry_file() { printf '%s\n' "$CLP_HUB/registry/projects.tsv"; }
+
+registry_set() { # id path stacks
+  local f tmp; f="$(registry_file)"
+  mkdir -p "$(dirname "$f")"
+  [ -f "$f" ] || printf 'id\tpath\tstacks\tinitialized\n' > "$f"
+  tmp="$(mktemp)"
+  awk -F'\t' -v id="$1" '$1!=id' "$f" > "$tmp"
+  printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$(today)" >> "$tmp"
+  mv "$tmp" "$f"
+}
+
+# ---- project helpers ---------------------------------------------------------
+resolve_project() { # optional path -> absolute dir
+  local p="${1:-.}"
+  [ -d "$p" ] || clp_die "not a directory: $p"
+  (cd "$p" && pwd)
+}
+
+join_by_comma() { paste -sd, - 2>/dev/null || tr '\n' ',' | sed 's/,$//'; }
+
+write_project_block() { # id stacks(comma) outfile
+  local id="$1" stacks="$2" out="$3" s d k vals v
+  {
+    printf '%s\n' "$CLP_BEGIN"
+    printf '## Self-learning platform (project: %s)\n' "$id"
+    printf -- '- Profile: `.agent/project.yml` | stacks: %s\n' "${stacks:-none detected}"
+    printf -- '- Read `.agent/knowledge/` before architecture or implementation advice. Record lessons with `/learn`, review milestones with `/retrospective`.\n'
+    printf -- '- Lessons stay in this repository. Only abstracted, approved patterns may go to the central hub (see the global rules).\n'
+    if [ -n "$stacks" ]; then
+      printf '\n### Stack guidelines\n'
+      for s in $(printf '%s' "$stacks" | tr ',' ' '); do
+        printf -- '- %s: `%s/stacks/%s/guidelines.md`\n' "$s" "$(tilde "$CLP_HUB")" "$s"
+      done
+      printf '\n### Verification commands (confirm against the repository before relying on them)\n'
+      for k in build test lint format; do
+        for s in $(printf '%s' "$stacks" | tr ',' ' '); do
+          d="$(stack_dir "$s")" || continue
+          vals="$(clp_yml_values "$d/stack.yml" "$k")"
+          [ -n "$vals" ] || continue
+          while IFS= read -r v; do printf -- '- %s (%s): `%s`\n' "$k" "$s" "$v"; done <<<"$vals"
+        done
+      done
+    fi
+    printf '%s\n' "$CLP_END"
+  } > "$out"
+}
+
+# ---- commands ----------------------------------------------------------------
+cmd_init() {
+  local path="." id="" name="" stacks_arg="" claude_md=1
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --id) id="${2:?--id needs a value}"; shift 2 ;;
+      --name) name="${2:?--name needs a value}"; shift 2 ;;
+      --stack|--stacks) stacks_arg="${2:?--stack needs a value}"; shift 2 ;;
+      --no-claude-md) claude_md=0; shift ;;
+      -*) clp_die "unknown option: $1" ;;
+      *) path="$1"; shift ;;
+    esac
+  done
+  local proj; proj="$(resolve_project "$path")"
+  if [ -z "$id" ]; then
+    id="$(basename "$proj" | tr 'A-Z' 'a-z' | sed 's/[^a-z0-9]\{1,\}/-/g; s/^-//; s/-$//')"
+  fi
+  case "$id" in
+    ""|-*|*[!a-z0-9-]*) clp_die "project id must be lowercase letters, digits and hyphens (got '$id'); use --id" ;;
+  esac
+  [ -n "$name" ] || name="$id"
+
+  local stacks=""
+  if [ -n "$stacks_arg" ]; then
+    local s
+    for s in $(printf '%s' "$stacks_arg" | tr ',' ' '); do
+      stack_dir "$s" >/dev/null || clp_die "unknown stack '$s' (see: clp stacks)"
+    done
+    stacks="$(printf '%s' "$stacks_arg" | tr ' ' ',')"
+  else
+    stacks="$(detect_stacks "$proj" | join_by_comma)"
+  fi
+
+  local tpl="$CLP_ROOT/templates/project/.agent" f rel
+  [ -d "$tpl" ] || clp_die "templates missing: $tpl"
+  while IFS= read -r f; do
+    rel="${f#"$tpl"/}"
+    if [ -e "$proj/.agent/$rel" ]; then
+      clp_log "  = .agent/$rel (kept)"
+    else
+      mkdir -p "$(dirname "$proj/.agent/$rel")"
+      cp "$f" "$proj/.agent/$rel"
+      clp_log "  + .agent/$rel"
+    fi
+  done < <(find "$tpl" -type f ! -name '.DS_Store' | sort)
+
+  if [ -e "$proj/.agent/project.yml" ]; then
+    clp_log "  = .agent/project.yml (kept)"
+  else
+    {
+      printf '# Project profile - edit freely. Repeated "stack:" keys are allowed.\n'
+      printf 'id: %s\nname: %s\ncreated: %s\n' "$id" "$name" "$(today)"
+      if [ -n "$stacks" ]; then
+        for s in $(printf '%s' "$stacks" | tr ',' ' '); do printf 'stack: %s\n' "$s"; done
+      fi
+      printf 'purpose: Describe this repository in one sentence.\n'
+      printf 'knowledge_scope: project-local\n'
+      printf 'shared_learning: abstracted-generic-patterns-only\n'
+    } > "$proj/.agent/project.yml"
+    clp_log "  + .agent/project.yml"
+  fi
+
+  if [ "$claude_md" -eq 1 ]; then
+    local blk; blk="$(mktemp)"
+    write_project_block "$id" "$stacks" "$blk"
+    CLP_NO_BACKUP=1 clp_update_block "$proj/CLAUDE.md" "$blk"
+    rm -f "$blk"
+  fi
+  registry_set "$id" "$proj" "$stacks"
+  clp_log ""
+  clp_log "Project '$id' initialized. Stacks: ${stacks:-none detected (use --stack)}"
+  clp_log "Next: start 'claude' in $proj and run /project-onboard"
+}
+
+cmd_detect() {
+  local proj; proj="$(resolve_project "${1:-.}")"
+  detect_stacks "$proj"
+}
+
+cmd_stacks() {
+  local id d name det
+  printf '%-12s %-18s %s\n' ID NAME DETECTED-BY
+  while IFS= read -r id; do
+    d="$(stack_dir "$id")"
+    name="$(clp_yml_first "$d/stack.yml" name)"
+    det="$(clp_yml_values "$d/stack.yml" detect | join_by_comma)"
+    printf '%-12s %-18s %s' "$id" "$name" "$det"
+    case "$d" in "$CLP_HUB/stacks.d"/*) printf '  (custom)' ;; esac
+    printf '\n'
+  done < <(stack_ids)
+}
+
+cmd_new_stack() {
+  local id="${1:-}"
+  case "$id" in ""|-*|*[!a-z0-9-]*) clp_die "usage: clp new-stack <id>  (lowercase letters, digits, hyphens)" ;; esac
+  local dst="$CLP_HUB/stacks.d/$id"
+  [ ! -e "$dst" ] || clp_die "already exists: $dst"
+  mkdir -p "$dst"
+  sed "s/__ID__/$id/g" "$CLP_ROOT/stacks/_template/stack.yml" > "$dst/stack.yml"
+  sed "s/__ID__/$id/g" "$CLP_ROOT/stacks/_template/guidelines.md" > "$dst/guidelines.md"
+  clp_log "Created $dst"
+  clp_log "Edit stack.yml (detection + commands) and guidelines.md. Check it with: clp stacks"
+}
+
+cmd_list() {
+  local f; f="$(registry_file)"
+  if [ ! -f "$f" ] || [ "$(wc -l < "$f")" -le 1 ]; then clp_log "No projects registered. Run 'clp init' in a repository."; return 0; fi
+  awk -F'\t' 'NR==1{printf "%-24s %-22s %-12s %s\n",toupper($1),toupper($3),toupper($4),toupper($2); next}
+              {printf "%-24s %-22s %-12s %s\n",$1,$3,$4,$2}' "$f"
+}
+
+cmd_status() {
+  local proj; proj="$(resolve_project "${1:-.}")"
+  local a="$proj/.agent"
+  [ -d "$a" ] || clp_die "no .agent/ here - run: clp init"
+  printf 'Project: %s   Stacks: %s\n\n' "$(clp_yml_first "$a/project.yml" id)" \
+    "$(clp_yml_values "$a/project.yml" stack | join_by_comma)"
+  printf '%-34s %7s %12s %9s %9s\n' FILE ENTRIES OBSERVATION CONFIRMED REJECTED
+  local f n o c r
+  for f in "$a"/knowledge/*.md; do
+    [ -f "$f" ] || continue
+    [ "$(basename "$f")" = "README.md" ] && continue
+    n="$(grep -Ec '^## [A-Z]+-[0-9]+' "$f" || true)"
+    o="$(grep -Ec '^- status:[[:space:]]*observation' "$f" || true)"
+    c="$(grep -Ec '^- status:[[:space:]]*confirmed' "$f" || true)"
+    r="$(grep -Ec '^- status:[[:space:]]*rejected' "$f" || true)"
+    printf '%-34s %7s %12s %9s %9s\n' "knowledge/$(basename "$f")" "$n" "$o" "$c" "$r"
+  done
+  local pend=0
+  for f in "$a"/proposals/*.md; do
+    [ -f "$f" ] || continue
+    pend=$((pend + $(grep -Ec '^- status:[[:space:]]*pending' "$f" || true)))
+  done
+  printf '\nPending improvement proposals: %s\n' "$pend"
+}
+
+SECRET_RX='AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|gh[pousr]_[A-Za-z0-9]{20,}|xox[abp]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9]{20,}|(password|passwd|secret|api[_-]?key|token)[[:space:]]*[:=][[:space:]]*[^[:space:]<>{(]{6,}'
+
+scan_secrets() { # dir -> prints hits, returns 1 when found
+  local hits
+  hits="$(grep -rEnI --include='*.md' --include='*.yml' --include='*.yaml' -e "$SECRET_RX" "$1" 2>/dev/null || true)"
+  if [ -n "$hits" ]; then
+    printf '%s\n' "$hits" | while IFS= read -r l; do printf '  SECRET? %s\n' "$l"; done
+    return 1
+  fi
+  return 0
+}
+
+validate_entries() { # file required-fields allowed-status kind
+  awk -v file="$1" -v req="$2" -v okst="$3" -v kind="$4" '
+    function finish(   n, i, r, p) {
+      if (id == "") return
+      n = split(req, r, ",")
+      for (i = 1; i <= n; i++)
+        if (!(r[i] in have) || have[r[i]] == "") { printf "  %s: %s is missing \"%s\"\n", file, id, r[i]; bad++ }
+      if (("status" in have) && index("," okst ",", "," have["status"] ",") == 0) {
+        printf "  %s: %s has invalid status \"%s\" (allowed: %s)\n", file, id, have["status"], okst; bad++ }
+      if (kind == "hub" && have["status"] == "confirmed") {
+        p = have["independent_projects"] + 0
+        if (p < 2 && (!("approved_by" in have) || have["approved_by"] == "")) {
+          printf "  %s: %s is confirmed but has neither independent_projects >= 2 nor approved_by\n", file, id; bad++ } }
+      if (kind == "project" && have["status"] == "confirmed" && have["scope"] == "generic" && (!("approved_by" in have) || have["approved_by"] == "")) {
+        printf "  %s: %s is a confirmed generic lesson without approved_by\n", file, id; bad++ }
+      delete have
+    }
+    /^## [A-Z]+-[0-9]+/ { finish(); id = $2; next }
+    id != "" && /^- [a-z_]+:/ { k = $2; sub(/:$/, "", k); v = $0; sub(/^- [a-z_]+:[ \t]*/, "", v); have[k] = v }
+    END { finish(); exit (bad > 0) }' "$1"
+}
+
+cmd_check() {
+  local proj; proj="$(resolve_project "${1:-.}")"
+  local a="$proj/.agent" f bad=0
+  [ -d "$a" ] || clp_die "no .agent/ here - run: clp init"
+  [ -f "$a/project.yml" ] || { clp_warn "missing .agent/project.yml"; bad=1; }
+  for f in "$a"/knowledge/*.md; do
+    [ -f "$f" ] || continue
+    [ "$(basename "$f")" = "README.md" ] && continue
+    validate_entries "$f" "status,date,scope,confidence,evidence" "observation,confirmed,rejected" project || bad=1
+  done
+  for f in "$a"/proposals/*.md; do
+    [ -f "$f" ] || continue
+    [ "$(basename "$f")" = "README.md" ] && continue
+    validate_entries "$f" "status,date,target,rationale" "pending,approved,rejected,applied" proposal || bad=1
+  done
+  scan_secrets "$a" || bad=1
+  if [ "$bad" -eq 0 ]; then clp_log "OK: .agent/ is consistent and contains no obvious secrets."; else
+    clp_log "FAILED: fix the findings above."; return 1; fi
+}
+
+cmd_check_hub() {
+  local d="$CLP_HUB/shared-patterns" bad=0 f id path hits reg
+  [ -d "$d" ] || clp_die "hub not installed: $d"
+  for f in "$d"/*.md; do
+    [ -f "$f" ] || continue
+    [ "$(basename "$f")" = "README.md" ] && continue
+    validate_entries "$f" "status,date,confidence,evidence" "observation,confirmed,rejected" hub || bad=1
+  done
+  scan_secrets "$d" || bad=1
+  reg="$(registry_file)"
+  if [ -f "$reg" ]; then
+    while IFS="$(printf '\t')" read -r id path _rest; do
+      [ "$id" = "id" ] && continue
+      if [ -n "$path" ]; then
+        hits="$(grep -rnIF --include='*.md' -e "$path" "$d" 2>/dev/null || true)"
+        if [ -n "$hits" ]; then printf '  PATH LEAK (%s):\n%s\n' "$path" "$hits"; bad=1; fi
+      fi
+      if [ "${#id}" -ge 3 ]; then
+        hits="$(grep -rniIw --include='*.md' -e "$id" "$d" 2>/dev/null || true)"
+        if [ -n "$hits" ]; then printf '  warning: project id "%s" appears - confirm it is not a leak:\n%s\n' "$id" "$hits"; fi
+      fi
+    done < "$reg"
+  fi
+  hits="$(grep -rnIE --include='*.md' -e '(/home/[a-z0-9_.-]+/|/Users/[A-Za-z0-9_.-]+/|C:\\Users\\)' "$d" 2>/dev/null || true)"
+  if [ -n "$hits" ]; then printf '  PRIVATE PATH:\n%s\n' "$hits"; bad=1; fi
+  if [ "$bad" -eq 0 ]; then clp_log "OK: central shared patterns passed the privacy checks."; else
+    clp_log "FAILED: fix the findings above before sharing patterns."; return 1; fi
+}
+
+cmd_doctor() {
+  local fails=0 root
+  ok()   { printf '  ok    %s\n' "$1"; }
+  bad()  { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
+  note() { printf '  info  %s\n' "$1"; }
+  printf 'Claude Self-Learning Platform %s\n' "$CLP_VERSION"
+  if command -v claude >/dev/null 2>&1; then ok "Claude Code found: $(command -v claude)"; else bad "'claude' not on PATH (https://docs.claude.com/en/docs/claude-code)"; fi
+  local a
+  for a in orchestrator architect developer reviewer learning-analyst; do
+    if [ -f "$CLAUDE_HOME/agents/$a.md" ]; then ok "agent $a"; else bad "agent $a missing (run install.sh)"; fi
+  done
+  local s
+  for s in project-onboard learn retrospective knowledge-review cross-project-synthesis agent-evaluation; do
+    if [ -f "$CLAUDE_HOME/skills/$s/SKILL.md" ]; then ok "skill /$s"; else bad "skill /$s missing"; fi
+  done
+  if grep -Fq "$CLP_BEGIN" "$CLAUDE_HOME/CLAUDE.md" 2>/dev/null; then ok "global rules present in $(tilde "$CLAUDE_HOME")/CLAUDE.md"; else bad "global rules block missing in CLAUDE.md"; fi
+  [ -d "$CLP_HUB/shared-patterns" ] && ok "hub $(tilde "$CLP_HUB")" || bad "hub missing"
+  [ -f "$CLP_MANIFEST" ] && ok "manifest ($(wc -l < "$CLP_MANIFEST" | tr -d ' ') files tracked)" || bad "manifest missing"
+  local n; n="$(stack_ids | wc -l | tr -d ' ')"
+  [ "$n" -gt 0 ] && ok "$n stack profiles" || bad "no stack profiles"
+  if [ -f "$CLP_HUB/.platform-root" ]; then root="$(cat "$CLP_HUB/.platform-root")"; note "platform sources: $root"; fi
+  local pending; pending="$(find "$CLAUDE_HOME" -name '*.clp-new' 2>/dev/null | wc -l | tr -d ' ')"
+  [ "$pending" -gt 0 ] && note "$pending *.clp-new file(s): updates waiting because you edited managed files - merge and delete them"
+  if [ -d .agent ]; then ok "current directory has .agent/"; else note "current directory has no .agent/ (run: clp init)"; fi
+  [ "$fails" -eq 0 ] || { printf '\n%s problem(s) found.\n' "$fails"; return 1; }
+  printf '\nAll good.\n'
+}
+
+cmd_update() {
+  [ -d "$CLP_ROOT/.git" ] || clp_die "$CLP_ROOT is not a git checkout; re-run the one-line installer instead"
+  command -v git >/dev/null 2>&1 || clp_die "git is required"
+  git -C "$CLP_ROOT" pull --ff-only
+  "$CLP_ROOT/install.sh"
+}
+
+main() {
+  local cmd="${1:-help}"; [ $# -gt 0 ] && shift
+  case "$cmd" in
+    init) cmd_init "$@" ;;
+    detect) cmd_detect "$@" ;;
+    stacks) cmd_stacks ;;
+    new-stack) cmd_new_stack "$@" ;;
+    list) cmd_list ;;
+    status) cmd_status "$@" ;;
+    check) cmd_check "$@" ;;
+    check-hub) cmd_check_hub ;;
+    doctor) cmd_doctor ;;
+    update) cmd_update ;;
+    uninstall) exec "$CLP_ROOT/uninstall.sh" "$@" ;;
+    version|--version|-v) printf 'clp %s\n' "$CLP_VERSION" ;;
+    help|-h|--help) usage ;;
+    *) usage >&2; exit 2 ;;
+  esac
+}
+main "$@"

@@ -1,0 +1,67 @@
+# Claude Self-Learning Platform
+
+A language-agnostic **learning layer for Claude Code**. It adds specialized agents, skills, per-project knowledge and a privacy-guarded central hub, so Claude gets better at *your* codebases over time while architecture and security rules stay under human control.
+
+> It does not train the model. It builds project knowledge and workflows around Claude Code, and checks mechanically that nothing sensitive leaks between projects.
+
+Supports **Rust, Kotlin, Java, TypeScript, React, Python** out of the box; add any other language with one small profile (`clp new-stack`).
+
+## Install (one line)
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/pierrejochem/claude-self-learning-platform/main/install.sh | bash
+```
+
+Needs `bash`, and `git` (or `curl` + `tar`). Works on Linux and macOS. Fork? Set `CLP_REPO=youruser/claude-self-learning-platform`. Pin a version with `CLP_REF=v1.0.0`.
+
+## Use
+
+```sh
+cd /path/to/any/project
+clp init            # detects stacks, creates .agent/, registers the project
+claude              # then run /project-onboard
+```
+
+| Command in Claude Code | Purpose |
+|---|---|
+| `/project-onboard` | analyze the repository and fill its profile |
+| `/learn` | store evidence-based lessons in the right scope |
+| `/retrospective` | structured review of a feature, fix or incident |
+| `/knowledge-review` | audit stale, duplicate or unsupported knowledge |
+| `/cross-project-synthesis` | derive abstracted patterns from several projects |
+| `/agent-evaluation` | measure whether a change really helped |
+
+| Shell command | Purpose |
+|---|---|
+| `clp init [path] [--stack a,b]` | set up a project (auto-detects stacks) |
+| `clp status` / `clp check` | knowledge overview / validate entries and scan for secrets |
+| `clp check-hub` | privacy scan of the central shared patterns |
+| `clp stacks` / `clp new-stack <id>` | list / add language profiles |
+| `clp list` / `clp doctor` / `clp update` | registry / health check / upgrade |
+
+## How it works
+
+- **Agents**: orchestrator, architect, developer, reviewer, learning-analyst.
+- **Project knowledge** in `.agent/` (committed with the code): observations, patterns, mistakes, decisions, preferences, evaluations, proposals.
+- **Central hub** in `~/.claude/learning-hub/`: only abstracted, approved patterns, plus stack profiles and the project registry.
+- **Governance**: agents may record observations and propose changes; they may not change rules, agents, skills, security policy or accepted decisions on their own. See [docs/governance.md](docs/governance.md).
+
+More: [architecture](docs/architecture.md) | [extending](docs/extending.md) | [privacy](docs/privacy.md)
+
+## Uninstall
+
+```sh
+clp uninstall            # keeps your knowledge
+clp uninstall --purge    # also deletes the central hub
+```
+Files you edited are never deleted. `.agent/` folders in projects are never touched.
+
+## Publish this repository
+
+```sh
+git init -b main && git add . && git commit -m "Initial release"
+gh repo create claude-self-learning-platform --public --source=. --push
+git tag v1.0.0 && git push --tags
+```
+
+MIT licensed.

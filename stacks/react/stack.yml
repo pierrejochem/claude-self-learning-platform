@@ -1,0 +1,8 @@
+id: react
+name: React
+detect: package.json
+detect_contains: package.json|"react"[[:space:]]*:
+build: npm run build
+test: npm test
+lint: npm run lint
+format: npx prettier --check .

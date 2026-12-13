@@ -1,0 +1,13 @@
+# Stack profile. Copy with:  clp new-stack <id>
+# One "key: value" per line; keys may repeat.
+id: __ID__
+name: Display name of __ID__
+# Detection: matches when ANY `detect` file name/glob exists (depth <= 3 in the project),
+# and every `detect_contains` ("file|regex") matches in at least one such file.
+detect: build-file-or-glob
+# detect_contains: package.json|"somelib"[[:space:]]*:
+# Verification commands (several values allowed, e.g. one per build tool)
+build: your build command
+test: your test command
+lint: your lint command
+format: your format command

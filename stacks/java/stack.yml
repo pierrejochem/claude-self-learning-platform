@@ -1,0 +1,14 @@
+id: java
+name: Java
+detect: pom.xml
+detect: build.gradle
+detect: build.gradle.kts
+detect: *.java
+build: mvn -q -DskipTests package
+build: ./gradlew build
+test: mvn -q test
+test: ./gradlew test
+lint: mvn -q checkstyle:check
+lint: ./gradlew check
+format: mvn -q spotless:apply
+format: ./gradlew spotlessApply

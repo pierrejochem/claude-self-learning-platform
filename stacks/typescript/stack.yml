@@ -1,0 +1,8 @@
+id: typescript
+name: TypeScript
+detect: tsconfig.json
+build: npm run build
+test: npm test
+lint: npm run lint
+lint: npx tsc --noEmit
+format: npx prettier --check .

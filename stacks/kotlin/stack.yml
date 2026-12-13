@@ -1,0 +1,9 @@
+id: kotlin
+name: Kotlin
+detect: *.kt
+build: ./gradlew build
+build: mvn -q -DskipTests package
+test: ./gradlew test
+test: mvn -q test
+lint: ./gradlew detekt ktlintCheck
+format: ./gradlew ktlintFormat

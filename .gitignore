@@ -1,0 +1,4 @@
+.DS_Store
+*.clp-new
+*.clp-backup
+/dist/
