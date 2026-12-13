@@ -20,6 +20,9 @@ Observe -> Extract -> Store -> Evaluate -> Improve -> Apply.
 6. A cross-project pattern is `confirmed` only with evidence from two independent projects or explicit human approval.
 7. Propose changes to agents, skills, rules and ADRs in `.agent/proposals/` (or the hub's `proposals/`). Never self-approve or silently apply them.
 
+## Remember mistakes
+When the user corrects you, or a failed command, test or review shows a mistake with a known cause, record it in `.agent/knowledge/mistakes.md` right away (update an existing entry rather than adding a copy). Add `- guard: <Python regex>` when a command or file path identifies the mistake; the first matching call of a session is then stopped with your note. Keep the regex narrow.
+
 ## Privacy boundary for shared knowledge
 Before writing to the central hub remove: project names, private paths, hostnames, URLs, source snippets, credentials, tokens, customer details, proprietary specifics. If a lesson cannot be generalized safely, keep it local. Never store secrets or personal data in any learning store. Run `clp check` / `clp check-hub` after writing.
 

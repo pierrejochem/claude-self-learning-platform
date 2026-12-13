@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Claude Code Stop hook: ask once per session for /learn after substantial changes.
+"""Claude Code Stop hook: ask once per session for /learn after substantial work.
 
 Never fails a session: on any unexpected input it stays silent.
 """
@@ -13,7 +13,7 @@ from pathlib import Path
 EDIT_TOOLS = {"Edit", "Write", "NotebookEdit"}
 STATE = Path(__file__).resolve().parent.parent / "state"
 REASON = (
-    "Self-learning platform: this session changed project files. "
+    "Self-learning platform: this session changed files or had repeated failures. "
     "Run the `learn` skill now (Skill tool, skill: \"learn\"). "
     "If there is no durable lesson, say so in one line."
 )
@@ -41,7 +41,7 @@ def transcript_lines(transcript):
 
 def needs_learn(transcript, root):
     """A /learn turn re-reads the whole context, so ask only after substantial work."""
-    edits, files, failed = 0, set(), False
+    edits, files, failed = 0, set(), 0
     for line in transcript_lines(transcript):
         try:
             content = json.loads(line)["message"]["content"]
@@ -55,7 +55,7 @@ def needs_learn(transcript, root):
             if not isinstance(item, dict):
                 continue
             if item.get("type") == "tool_result" and item.get("is_error"):
-                failed = True
+                failed += 1
             if item.get("type") != "tool_use":
                 continue
             name, args = item.get("name"), item.get("input") or {}
@@ -66,7 +66,7 @@ def needs_learn(transcript, root):
                 if path and root in Path(path).resolve().parents:
                     edits += 1
                     files.add(path)
-    return len(files) >= 2 or edits >= 3 or (edits >= 1 and failed)
+    return len(files) >= 2 or edits >= 3 or failed >= 3 or (edits >= 1 and failed > 0)
 
 
 def main():
@@ -82,7 +82,7 @@ def main():
         return
     STATE.mkdir(parents=True, exist_ok=True)
     month_ago = time.time() - 30 * 86400
-    for old in STATE.glob("learn-*"):
+    for old in [*STATE.glob("learn-*"), *STATE.glob("guard-*")]:
         if old.stat().st_mtime < month_ago:
             os.remove(old)
     marker.touch()
