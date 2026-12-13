@@ -1,4 +1,4 @@
-# Claude Self-Learning Platform
+<h1><img src="docs/banner.svg" alt="Claude Self-Learning Platform" width="100%"></h1>
 
 A language-agnostic **learning layer for Claude Code**. It adds specialized agents, skills, per-project knowledge and a privacy-guarded central hub, so Claude gets better at *your* codebases over time while architecture and security rules stay under human control.
 

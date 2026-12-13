@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 400" width="1280" height="400" role="img" aria-label="Claude Self-Learning Platform: observe, extract, store, evaluate, improve, apply">
+<title>Claude Self-Learning Platform</title>
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0d1117"/><stop offset="1" stop-color="#1b1726"/></linearGradient>
+<linearGradient id="hot" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#e8825c"/><stop offset="1" stop-color="#f6c177"/></linearGradient>
+<radialGradient id="glow"><stop offset="0" stop-color="#e8825c" stop-opacity=".28"/><stop offset="1" stop-color="#e8825c" stop-opacity="0"/></radialGradient>
+<pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#fff" opacity=".07"/></pattern>
+<clipPath id="card"><rect width="1280" height="400" rx="18"/></clipPath>
+</defs>
+<style>
+text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.orbit{transform-origin:985px 200px;animation:spin 12s linear infinite}
+.halo{opacity:0;animation:pulse 12s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes pulse{0%{opacity:1}14%{opacity:0}92%{opacity:0}100%{opacity:1}}
+@media (prefers-reduced-motion:reduce){.orbit,.halo{animation:none}}
+</style>
+<g clip-path="url(#card)">
+<rect width="1280" height="400" fill="url(#bg)"/>
+<rect width="1280" height="400" fill="url(#dots)"/>
+<circle cx="985" cy="200" r="250" fill="url(#glow)"/>
+<text x="64" y="96" class="mono" font-size="17" fill="#8b949e"><tspan fill="#e8825c">$</tspan> clp init</text>
+<text x="62" y="170" font-size="62" font-weight="800" fill="#f0f6fc" textLength="610" lengthAdjust="spacingAndGlyphs">Claude Self-Learning</text>
+<text x="62" y="240" font-size="62" font-weight="800" fill="url(#hot)" textLength="274" lengthAdjust="spacingAndGlyphs">Platform</text>
+<text x="64" y="284" font-size="21" fill="#b1bac4" textLength="560" lengthAdjust="spacingAndGlyphs">A learning layer for Claude Code. It remembers. You stay in control.</text>
+<rect x="64" y="312" width="64" height="30" rx="15" fill="#fff" fill-opacity=".05" stroke="#fff" stroke-opacity=".16"/><text x="96.0" y="332" font-size="14" text-anchor="middle" fill="#c9d1d9">Rust</text>
+<rect x="138" y="312" width="76" height="30" rx="15" fill="#fff" fill-opacity=".05" stroke="#fff" stroke-opacity=".16"/><text x="176.0" y="332" font-size="14" text-anchor="middle" fill="#c9d1d9">Kotlin</text>
+<rect x="224" y="312" width="64" height="30" rx="15" fill="#fff" fill-opacity=".05" stroke="#fff" stroke-opacity=".16"/><text x="256.0" y="332" font-size="14" text-anchor="middle" fill="#c9d1d9">Java</text>
+<rect x="298" y="312" width="112" height="30" rx="15" fill="#fff" fill-opacity=".05" stroke="#fff" stroke-opacity=".16"/><text x="354.0" y="332" font-size="14" text-anchor="middle" fill="#c9d1d9">TypeScript</text>
+<rect x="420" y="312" width="72" height="30" rx="15" fill="#fff" fill-opacity=".05" stroke="#fff" stroke-opacity=".16"/><text x="456.0" y="332" font-size="14" text-anchor="middle" fill="#c9d1d9">React</text>
+<rect x="502" y="312" width="80" height="30" rx="15" fill="#fff" fill-opacity=".05" stroke="#fff" stroke-opacity=".16"/><text x="542.0" y="332" font-size="14" text-anchor="middle" fill="#c9d1d9">Python</text>
+<circle cx="985" cy="200" r="118" fill="none" stroke="#fff" stroke-opacity=".18" stroke-width="2"/>
+<path d="M980 76 L992 82 L980 88 Z" fill="#8b949e" transform="rotate(30 985 200)"/>
+<path d="M980 76 L992 82 L980 88 Z" fill="#8b949e" transform="rotate(90 985 200)"/>
+<path d="M980 76 L992 82 L980 88 Z" fill="#8b949e" transform="rotate(150 985 200)"/>
+<path d="M980 76 L992 82 L980 88 Z" fill="#8b949e" transform="rotate(210 985 200)"/>
+<path d="M980 76 L992 82 L980 88 Z" fill="#8b949e" transform="rotate(270 985 200)"/>
+<path d="M980 76 L992 82 L980 88 Z" fill="#8b949e" transform="rotate(330 985 200)"/>
+<g class="orbit">
+<circle cx="906.0" cy="112.3" r="1.08" fill="#f6c177" opacity="0.05"/>
+<circle cx="910.7" cy="108.3" r="1.36" fill="#f6c177" opacity="0.09"/>
+<circle cx="915.6" cy="104.5" r="1.64" fill="#f6c177" opacity="0.14"/>
+<circle cx="920.7" cy="101.0" r="1.92" fill="#f6c177" opacity="0.19"/>
+<circle cx="926.0" cy="97.8" r="2.20" fill="#f6c177" opacity="0.23"/>
+<circle cx="931.4" cy="94.9" r="2.48" fill="#f6c177" opacity="0.28"/>
+<circle cx="937.0" cy="92.2" r="2.76" fill="#f6c177" opacity="0.33"/>
+<circle cx="942.7" cy="89.8" r="3.04" fill="#f6c177" opacity="0.37"/>
+<circle cx="948.5" cy="87.8" r="3.32" fill="#f6c177" opacity="0.42"/>
+<circle cx="954.5" cy="86.0" r="3.60" fill="#f6c177" opacity="0.47"/>
+<circle cx="960.5" cy="84.6" r="3.88" fill="#f6c177" opacity="0.51"/>
+<circle cx="966.5" cy="83.5" r="4.16" fill="#f6c177" opacity="0.56"/>
+<circle cx="972.7" cy="82.6" r="4.44" fill="#f6c177" opacity="0.61"/>
+<circle cx="978.8" cy="82.2" r="4.72" fill="#f6c177" opacity="0.65"/>
+<circle cx="985" cy="82" r="6" fill="#ffe2b8"/></g>
+<circle class="halo" style="animation-delay:-12s" cx="985.0" cy="82.0" r="22" fill="#e8825c" fill-opacity=".35"/>
+<circle cx="985.0" cy="82.0" r="11" fill="#0d1117" stroke="url(#hot)" stroke-width="3"/>
+<text x="985.0" y="58.0" font-size="17" font-weight="600" text-anchor="middle" fill="#e6edf3">Observe</text>
+<circle class="halo" style="animation-delay:-10s" cx="1087.2" cy="141.0" r="22" fill="#e8825c" fill-opacity=".35"/>
+<circle cx="1087.2" cy="141.0" r="11" fill="#0d1117" stroke="url(#hot)" stroke-width="3"/>
+<text x="1111.2" y="147.0" font-size="17" font-weight="600" text-anchor="start" fill="#e6edf3">Extract</text>
+<circle class="halo" style="animation-delay:-8s" cx="1087.2" cy="259.0" r="22" fill="#e8825c" fill-opacity=".35"/>
+<circle cx="1087.2" cy="259.0" r="11" fill="#0d1117" stroke="url(#hot)" stroke-width="3"/>
+<text x="1111.2" y="265.0" font-size="17" font-weight="600" text-anchor="start" fill="#e6edf3">Store</text>
+<circle class="halo" style="animation-delay:-6s" cx="985.0" cy="318.0" r="22" fill="#e8825c" fill-opacity=".35"/>
+<circle cx="985.0" cy="318.0" r="11" fill="#0d1117" stroke="url(#hot)" stroke-width="3"/>
+<text x="985.0" y="356.0" font-size="17" font-weight="600" text-anchor="middle" fill="#e6edf3">Evaluate</text>
+<circle class="halo" style="animation-delay:-4s" cx="882.8" cy="259.0" r="22" fill="#e8825c" fill-opacity=".35"/>
+<circle cx="882.8" cy="259.0" r="11" fill="#0d1117" stroke="url(#hot)" stroke-width="3"/>
+<text x="858.8" y="265.0" font-size="17" font-weight="600" text-anchor="end" fill="#e6edf3">Improve</text>
+<circle class="halo" style="animation-delay:-2s" cx="882.8" cy="141.0" r="22" fill="#e8825c" fill-opacity=".35"/>
+<circle cx="882.8" cy="141.0" r="11" fill="#0d1117" stroke="url(#hot)" stroke-width="3"/>
+<text x="858.8" y="147.0" font-size="17" font-weight="600" text-anchor="end" fill="#e6edf3">Apply</text>
+<text x="985" y="202" class="mono" font-size="34" font-weight="700" text-anchor="middle" fill="url(#hot)">clp</text>
+<text x="985" y="228" font-size="13" text-anchor="middle" fill="#8b949e">learning loop</text>
+</g>
+</svg>
