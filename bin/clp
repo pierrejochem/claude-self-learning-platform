@@ -333,6 +333,9 @@ cmd_check() {
     [ -f "$f" ] || continue
     [ "$(basename "$f")" = "README.md" ] && continue
     validate_entries "$f" "status,date,scope,confidence,evidence" "observation,confirmed,rejected" project || bad=1
+    if command -v python3 >/dev/null 2>&1; then
+      python3 -I -B "$CLP_ROOT/core/hooks/mistakes.py" --check "$f" || bad=1
+    fi
   done
   for f in "$a"/proposals/*.md; do
     [ -f "$f" ] || continue
@@ -413,6 +416,10 @@ cmd_doctor() {
     elif grep -Fq "hooks/$([ "$key" = hooks ] && echo learn_on_stop.py || echo auto_update.sh)" "$CLAUDE_HOME/settings.json" 2>/dev/null; then ok "$label registered"
     else bad "$label not registered (run install.sh; needs python3)"; fi
   done
+  if [ "$(clp_opt_get hooks)" != "0" ]; then
+    if grep -Fq "hooks/mistakes.py" "$CLAUDE_HOME/settings.json" 2>/dev/null; then ok "mistake hooks registered"
+    else bad "mistake hooks not registered (run install.sh; needs python3)"; fi
+  fi
   local n; n="$(stack_ids | wc -l | tr -d ' ')"
   [ "$n" -gt 0 ] && ok "$n stack profiles" || bad "no stack profiles"
   if [ -f "$CLP_HUB/.platform-root" ]; then root="$(cat "$CLP_HUB/.platform-root")"; note "platform sources: $root"; fi

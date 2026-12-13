@@ -21,11 +21,14 @@ def main(settings, hooks_dir, stop, update):
         data = {}
     hooks = data.get("hooks", {})
     before = json.dumps(data, sort_keys=True)
-    wanted = {
-        "Stop": ("python3 -I", "learn_on_stop.py", stop == "1"),
-        "SessionStart": ("bash", "auto_update.sh", update == "1"),
-    }
-    for event, (runner, script, enabled) in wanted.items():
+    mistakes = ("python3 -I", "mistakes.py", stop == "1")
+    wanted = [
+        ("Stop", "python3 -I", "learn_on_stop.py", stop == "1", {}, {}),
+        ("SessionStart", "bash", "auto_update.sh", update == "1", {}, {}),
+        ("SessionStart",) + mistakes + ({}, {"timeout": 5}),
+        ("PreToolUse",) + mistakes + ({"matcher": "Bash|Edit|Write|NotebookEdit"}, {"timeout": 5}),
+    ]
+    for event, runner, script, enabled, group_keys, hook_keys in wanted:
         target = os.path.join(hooks_dir, script)
         # a missing script must not fail: python3 exits 2 then, which blocks a Stop hook
         quoted = shlex.quote(target)
@@ -42,7 +45,8 @@ def main(settings, hooks_dir, stop, update):
             if kept or not group.get("hooks"):
                 groups.append(dict(group, hooks=kept))
         if enabled and not present:
-            groups.append({"hooks": [{"type": "command", "command": command}]})
+            hook = dict({"type": "command", "command": command}, **hook_keys)
+            groups.append(dict(group_keys, hooks=[hook]))
         if groups:
             hooks[event] = groups
         else:

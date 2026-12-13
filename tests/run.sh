@@ -95,6 +95,65 @@ assert "silent when /learn was typed" test -z "$(stop s7 "$W" "$TMP/typed.jsonl"
 assert "silent inside a stop-hook loop" test -z "$(stop s8 "$W" "$TMP/edit.jsonl" true)"
 assert "bad input is not an error" bash -c 'echo nonsense | python3 -I "$1"' _ "$HK"
 
+echo "== hooks: remembered mistakes"
+MH="$CLAUDE_HOME/learning-hub/hooks/mistakes.py"
+M="$TMP/m/proj"; mkdir -p "$M/.agent/knowledge" "$M/sub" "$TMP/m/plain"
+cat > "$M/.agent/knowledge/mistakes.md" <<'EOT'
+# Mistakes
+
+```
+## M-9999 - example inside a code block
+- guard: ls
+```
+
+## M-0001 - Tests run with the wrong runner
+- status: confirmed
+- why: use tests/run.sh
+- guard: \bpytest\b
+
+## M-0002 - Rejected idea
+- status: rejected
+- guard: make
+
+## M-0003 - Broken pattern
+- status: observation
+- guard: (
+
+## M-0004 - Generated file edited by hand
+- status: observation
+- guard: /gen/
+EOT
+ss() { printf '{"hook_event_name":"SessionStart","session_id":"%s","cwd":"%s"}' "$1" "$2" | python3 -I "$MH"; }
+pre() { # session cwd tool key value [agent]
+  printf '{"hook_event_name":"PreToolUse","session_id":"%s","cwd":"%s","tool_name":"%s","tool_input":{"%s":"%s"},"agent_id":"%s"}' "$1" "$2" "$3" "$4" "$5" "${6:-}" | python3 -I "$MH"; }
+ss m1 "$M" > "$TMP/ss.txt"
+assert "session start lists mistakes" grep -q 'M-0001 Tests run with the wrong runner' "$TMP/ss.txt"
+assert "session start lists unguarded status observation" grep -q 'M-0004' "$TMP/ss.txt"
+refute "session start omits rejected" grep -q 'M-0002' "$TMP/ss.txt"
+refute "session start omits code-block examples" grep -q 'M-9999' "$TMP/ss.txt"
+assert "session start silent without .agent" test -z "$(ss m1 "$TMP/m/plain")"
+pre m1 "$M/sub" Bash command "pytest -q" > "$TMP/pre.txt"
+assert "guard denies a matching command" grep -q '"permissionDecision": "deny"' "$TMP/pre.txt"
+assert "guard explains why" grep -q 'use tests/run.sh' "$TMP/pre.txt"
+assert "retry is allowed" test -z "$(pre m1 "$M" Bash command "pytest -q")"
+assert "another agent is warned too" test -n "$(pre m1 "$M" Bash command "pytest -q" a2)"
+assert "guard matches edited paths" test -n "$(pre m2 "$M" Edit file_path "$M/gen/x.py")"
+assert "silent without a match" test -z "$(pre m3 "$M" Bash command "ls")"
+assert "rejected guard ignored" test -z "$(pre m4 "$M" Bash command "make")"
+assert "bad hook input is not an error" bash -c 'echo nonsense | python3 -I "$1"' _ "$MH"
+assert "mistake hooks registered once" test "$(hooks_n SessionStart mistakes.py)$(hooks_n PreToolUse mistakes.py)" = "11"
+assert "guard only on tools it can match" grep -q '"matcher": "Bash|Edit|Write|NotebookEdit"' "$S"
+bash "$ROOT/install.sh" --no-hooks >/dev/null 2>&1
+assert "--no-hooks removes mistake hooks" test "$(hooks_n SessionStart mistakes.py)$(hooks_n PreToolUse mistakes.py)" = "00"
+bash "$ROOT/install.sh" --hooks >/dev/null 2>&1
+
+echo "== hooks: /learn after repeated failures"
+fail_line() { printf '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t","is_error":true,"content":"x"}]}}\n'; }
+{ fail_line; fail_line; fail_line; } > "$TMP/fails.jsonl"
+{ fail_line; fail_line; } > "$TMP/fails2.jsonl"
+assert "asks after three failures without edits" test -n "$(stop f1 "$W" "$TMP/fails.jsonl")"
+assert "silent after two failures" test -z "$(stop f2 "$W" "$TMP/fails2.jsonl")"
+
 echo "== usage analysis"
 U="$TMP/usage/.claude"; mkdir -p "$U/projects/-w-secretproj/s1/subagents" "$U/learning-hub"
 printf '{"enabledPlugins":{"busy@m":true,"idle@m":true,"off@m":false}}' > "$U/settings.json"
@@ -345,6 +404,12 @@ refute "generic confirmed needs approval" "$CLP" check "$P"
 printf '## P-0004 - Leaky\n- status: observation\n- date: 2026-12-13\n- scope: project\n- confidence: low\n- evidence: token: ghp_abcdefghijklmnopqrstuvwxyz0123456789\n' > "$P/.agent/knowledge/patterns.md"
 refute "secret detected" "$CLP" check "$P"
 printf '# Patterns\n' > "$P/.agent/knowledge/patterns.md"
+entry='## M-0001 - Guarded\n- status: observation\n- date: 2026-12-13\n- scope: project\n- confidence: low\n- evidence: x\n- guard: %s\n'
+printf "$entry" 'cargo (nightly' > "$P/.agent/knowledge/mistakes.md"
+refute "invalid guard regex detected" "$CLP" check "$P"
+printf "$entry" 'cargo [+]nightly' > "$P/.agent/knowledge/mistakes.md"
+assert "valid guard passes" "$CLP" check "$P"
+assert "check leaves the checkout clean" test ! -e "$ROOT/core/hooks/__pycache__"
 
 echo "== hub privacy"
 H="$HOME/.claude/learning-hub/shared-patterns"
@@ -375,6 +440,7 @@ assert "modified agent kept" test -f "$CLAUDE_HOME/agents/reviewer.md"
 assert "block removed" bash -c "! grep -q 'CLAUDE-SELF-LEARNING-PLATFORM:BEGIN' '$CLAUDE_HOME/CLAUDE.md'"
 assert "user CLAUDE.md content kept" grep -q 'my own rule' "$CLAUDE_HOME/CLAUDE.md"
 assert "clp link removed" test ! -e "$CLP"
+assert "mistake hooks removed" test "$(hooks_n SessionStart mistakes.py)$(hooks_n PreToolUse mistakes.py)" = "00"
 assert "hooks removed from settings" test "$(hooks_n Stop learn_on_stop.py)$(hooks_n SessionStart auto_update.sh)" = "00"
 assert "hook scripts removed" test ! -e "$HK"
 assert "foreign hook survives uninstall" test "$(hooks_n Stop my-own-hook)" -eq 1

@@ -7,7 +7,7 @@
 # Options (pass after `bash -s --` when piping):
 #   --no-link         do not create the `clp` command in ~/.local/bin
 #   --no-claude-md    do not touch ~/.claude/CLAUDE.md
-#   --no-hooks        no Stop hook that asks for /learn
+#   --no-hooks        no /learn prompt and no mistake reminders
 #   --no-auto-update  no daily background update
 #   --no-pull         install the sources as they are (not remembered)
 #   Choices are remembered; undo with --link, --claude-md, --hooks, --auto-update.
@@ -159,7 +159,7 @@ fi
 if command -v python3 >/dev/null 2>&1; then
   python3 -I "$ROOT/lib/settings_hooks.py" "$CLAUDE_HOME/settings.json" "$CLP_HUB/hooks" "$HOOKS" "$AUTO_UPDATE" || true
 else
-  clp_warn "python3 not found: /learn hook and auto-update are not registered"
+  clp_warn "python3 not found: hooks and auto-update are not registered"
 fi
 # branch: the only one the auto-updater installs from (empty = pinned)
 BRANCH="$(git -C "$ROOT" symbolic-ref -q --short HEAD 2>/dev/null || true)"

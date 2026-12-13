@@ -28,4 +28,4 @@ Observe -> Extract -> Store -> Evaluate -> Improve -> Apply (see `core/CLAUDE.le
 It does not train or fine-tune the model. It is a knowledge and workflow system around Claude Code. Quality gains are only claimed when `/agent-evaluation` shows evidence.
 
 ## Installation model
-`install.sh` copies agents, skills, hub files and stack profiles into `~/.claude/`, tracks each file by SHA-256 in a manifest, never overwrites files you changed (writes `*.clp-new` instead), maintains one marked block in `~/.claude/CLAUDE.md`, and registers two hooks in `~/.claude/settings.json`. `uninstall.sh` reverses exactly that.
+`install.sh` copies agents, skills, hub files and stack profiles into `~/.claude/`, tracks each file by SHA-256 in a manifest, never overwrites files you changed (writes `*.clp-new` instead), maintains one marked block in `~/.claude/CLAUDE.md`, and registers its hooks (`/learn` prompt, mistake reminders, auto-update) in `~/.claude/settings.json`. `uninstall.sh` reverses exactly that.

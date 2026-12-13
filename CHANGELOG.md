@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.0
+- Recorded mistakes are listed at session start; an optional `guard` regex stops the first matching command or edit of a session.
+- New global rule: record a mistake as soon as its cause is known.
+- The `/learn` hook also asks after three failed tool calls, even without edits.
+- `clp check` reports invalid guard regexes.
+
 ## 1.2.0
 - `clp usage` and `/token-review`: token use across all projects, with proposals that need approval.
 - The `/learn` hook asks only after substantial work, to save the extra turn in small sessions.
