@@ -7,6 +7,10 @@
 # Options (pass after `bash -s --` when piping):
 #   --no-link         do not create the `clp` command in ~/.local/bin
 #   --no-claude-md    do not touch ~/.claude/CLAUDE.md
+#   --no-hooks        no Stop hook that asks for /learn
+#   --no-auto-update  no daily background update
+#   --no-pull         install the sources as they are (not remembered)
+#   Choices are remembered; undo with --link, --claude-md, --hooks, --auto-update.
 #
 # Environment:
 #   CLP_REPO   GitHub repo to install from      (default: pierrejochem/claude-self-learning-platform)
@@ -19,15 +23,23 @@ set -euo pipefail
 CLP_REPO="${CLP_REPO:-pierrejochem/claude-self-learning-platform}"
 CLP_REF="${CLP_REF:-main}"
 CLP_HOME="${CLP_HOME:-$HOME/.local/share/claude-self-learning-platform}"
-CLP_BIN_DIR="${CLP_BIN_DIR:-$HOME/.local/bin}"
-
-LINK=1
-TOUCH_CLAUDE_MD=1
+ARGS=("$@")
+LINK=""
+TOUCH_CLAUDE_MD=""
+HOOKS=""
+AUTO_UPDATE=""
 for arg in "$@"; do
   case "$arg" in
+    --link) LINK=1 ;;
     --no-link) LINK=0 ;;
+    --claude-md) TOUCH_CLAUDE_MD=1 ;;
     --no-claude-md) TOUCH_CLAUDE_MD=0 ;;
-    -h|--help) sed -n '2,17p' "${BASH_SOURCE[0]:-/dev/null}" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --hooks) HOOKS=1 ;;
+    --no-hooks) HOOKS=0 ;;
+    --auto-update) AUTO_UPDATE=1 ;;
+    --no-auto-update) AUTO_UPDATE=0 ;;
+    --no-pull) export CLP_NO_PULL=1 ;;
+    -h|--help) sed -n '2,21p' "${BASH_SOURCE[0]:-/dev/null}" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $arg" >&2; exit 2 ;;
   esac
 done
@@ -40,12 +52,32 @@ if [ -n "$SELF" ] && [ -f "$SELF" ]; then
   if [ -d "$cand/core" ] && [ -f "$cand/lib/common.sh" ]; then ROOT="$cand"; fi
 fi
 
+FETCHED=0
 if [ -z "$ROOT" ]; then
+  FETCHED=1
   echo "Fetching ${CLP_REPO}@${CLP_REF} ..."
   if command -v git >/dev/null 2>&1; then
     if [ -d "$CLP_HOME/.git" ]; then
-      git -C "$CLP_HOME" fetch --quiet --depth 1 origin "$CLP_REF"
-      git -C "$CLP_HOME" checkout --quiet FETCH_HEAD
+      # no --depth here: the branch must stay fast-forwardable for the auto-updater
+      if [ -f "$CLP_HOME/.git/shallow" ]; then git -C "$CLP_HOME" fetch --quiet --unshallow origin || true; fi
+      if git -C "$CLP_HOME" ls-remote --exit-code --heads origin "$CLP_REF" >/dev/null 2>&1; then
+        # a tag or single-branch clone does not track this branch yet
+        spec="+refs/heads/$CLP_REF:refs/remotes/origin/$CLP_REF"
+        git -C "$CLP_HOME" config --get-all remote.origin.fetch | grep -Fxq -e "$spec" \
+          || git -C "$CLP_HOME" config --add remote.origin.fetch "$spec"
+        git -C "$CLP_HOME" fetch --quiet origin "$CLP_REF"
+        # never force: local commits and changes stay where they are
+        if git -C "$CLP_HOME" show-ref --verify --quiet "refs/heads/$CLP_REF"; then
+          git -C "$CLP_HOME" checkout --quiet "$CLP_REF" \
+            && git -C "$CLP_HOME" merge --quiet --ff-only "origin/$CLP_REF" \
+            || echo "warning: $CLP_HOME not updated (local commits or changes); installing it as it is" >&2
+        else
+          git -C "$CLP_HOME" checkout --quiet -b "$CLP_REF" --track "origin/$CLP_REF"
+        fi
+      else
+        git -C "$CLP_HOME" fetch --quiet origin "$CLP_REF"
+        git -C "$CLP_HOME" checkout --quiet FETCH_HEAD   # tag: stays pinned
+      fi
     else
       mkdir -p "$(dirname "$CLP_HOME")"
       git clone --quiet --depth 1 --branch "$CLP_REF" "https://github.com/${CLP_REPO}.git" "$CLP_HOME"
@@ -61,6 +93,22 @@ fi
 
 # shellcheck source=lib/common.sh
 . "$ROOT/lib/common.sh"
+
+# Re-running from a checkout updates it first, then restarts with the new installer.
+if [ "$FETCHED" -eq 0 ] && [ -e "$ROOT/.git" ]; then
+  before="$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || true)"
+  clp_self_update "$ROOT"
+  if [ "$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || true)" != "$before" ]; then
+    CLP_NO_PULL=1 exec bash "$ROOT/install.sh" ${ARGS[@]+"${ARGS[@]}"}
+  fi
+fi
+
+# Flags win over remembered choices; default is on.
+LINK="${LINK:-$(clp_opt_get link)}"; LINK="${LINK:-1}"
+TOUCH_CLAUDE_MD="${TOUCH_CLAUDE_MD:-$(clp_opt_get claude_md)}"; TOUCH_CLAUDE_MD="${TOUCH_CLAUDE_MD:-1}"
+HOOKS="${HOOKS:-$(clp_opt_get hooks)}"; HOOKS="${HOOKS:-1}"
+AUTO_UPDATE="${AUTO_UPDATE:-$(clp_opt_get auto_update)}"; AUTO_UPDATE="${AUTO_UPDATE:-1}"
+CLP_BIN_DIR="${CLP_BIN_DIR:-$(clp_opt_get bin_dir)}"; CLP_BIN_DIR="${CLP_BIN_DIR:-$HOME/.local/bin}"
 VERSION="$(cat "$ROOT/VERSION" 2>/dev/null || echo dev)"
 
 echo "Installing Claude Self-Learning Platform ${VERSION}"
@@ -73,6 +121,7 @@ mkdir -p "$CLAUDE_HOME/agents" "$CLAUDE_HOME/skills" "$CLP_HUB"
 clp_install_tree "$ROOT/core/agents" "$CLAUDE_HOME/agents"
 clp_install_tree "$ROOT/core/skills" "$CLAUDE_HOME/skills"
 clp_install_tree "$ROOT/core/hub"    "$CLP_HUB"
+clp_install_tree "$ROOT/core/hooks"  "$CLP_HUB/hooks"
 # Stacks: managed copies live in stacks/, your own go to stacks.d/ (never touched).
 for d in "$ROOT"/stacks/*/; do
   id="$(basename "$d")"
@@ -88,7 +137,19 @@ if [ "$TOUCH_CLAUDE_MD" -eq 1 ]; then
   clp_update_block "$CLAUDE_HOME/CLAUDE.md" "$ROOT/core/CLAUDE.learning.md"
 fi
 
-# --- 4. clp command -------------------------------------------------------------
+# --- 4. hooks in settings.json ----------------------------------------------------
+if command -v python3 >/dev/null 2>&1; then
+  python3 -I "$ROOT/lib/settings_hooks.py" "$CLAUDE_HOME/settings.json" "$CLP_HUB/hooks" "$HOOKS" "$AUTO_UPDATE" || true
+else
+  clp_warn "python3 not found: /learn hook and auto-update are not registered"
+fi
+# branch: the only one the auto-updater installs from (empty = pinned)
+BRANCH="$(git -C "$ROOT" symbolic-ref -q --short HEAD 2>/dev/null || true)"
+printf 'link=%s\nclaude_md=%s\nhooks=%s\nauto_update=%s\nbin_dir=%s\nclaude_home=%s\nbranch=%s\n' \
+  "$LINK" "$TOUCH_CLAUDE_MD" "$HOOKS" "$AUTO_UPDATE" "$CLP_BIN_DIR" "$CLAUDE_HOME" "$BRANCH" > "$CLP_HUB/.options"
+if [ -e "$ROOT/.git" ]; then git -C "$ROOT" rev-parse HEAD > "$CLP_HUB/.installed-rev" 2>/dev/null || true; fi
+
+# --- 5. clp command -------------------------------------------------------------
 if [ "$LINK" -eq 1 ]; then
   mkdir -p "$CLP_BIN_DIR"
   ln -sf "$ROOT/bin/clp" "$CLP_BIN_DIR/clp"

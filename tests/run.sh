@@ -7,7 +7,7 @@ trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home"
 export CLAUDE_HOME="$HOME/.claude"
 export CLP_BIN_DIR="$HOME/bin"
-unset CLP_HUB CLP_MANIFEST || true
+unset CLP_HUB CLP_MANIFEST CLP_HOME CLP_REF CLP_REPO CLP_NO_PULL || true
 mkdir -p "$HOME"
 
 pass=0; fail=0
@@ -19,6 +19,7 @@ assert() { # description command...
 }
 refute() { local d="$1"; shift; if "$@" >/dev/null 2>&1; then bad "$d"; else ok "$d"; fi; }
 CLP="$CLP_BIN_DIR/clp"
+export CLP_NO_PULL=1
 
 echo "== install"
 bash "$ROOT/install.sh" >"$TMP/install.log" 2>&1 || { cat "$TMP/install.log"; exit 1; }
@@ -37,6 +38,146 @@ assert "block not duplicated" test "$(grep -c 'CLAUDE-SELF-LEARNING-PLATFORM:BEG
 assert "edited agent kept" grep -q '# local edit' "$CLAUDE_HOME/agents/reviewer.md"
 assert "new version offered as .clp-new" test -f "$CLAUDE_HOME/agents/reviewer.md.clp-new"
 rm -f "$CLAUDE_HOME/agents/reviewer.md.clp-new"
+
+echo "== hooks: registration"
+S="$CLAUDE_HOME/settings.json"
+# count settings.json hook commands for an event that contain a string
+hooks_n() { python3 -I -c 'import json,sys
+d=json.load(open(sys.argv[1]))
+print(sum(sys.argv[3] in h["command"] for g in d.get("hooks",{}).get(sys.argv[2],[]) for h in g["hooks"]))' "$S" "$1" "$2"; }
+assert "stop hook registered once" test "$(hooks_n Stop learn_on_stop.py)" -eq 1
+assert "update hook registered once" test "$(hooks_n SessionStart auto_update.sh)" -eq 1
+printf '{"model":"x","hooks":{"Stop":[{"hooks":[{"type":"command","command":"my-own-hook"}]}]}}\n' > "$S"
+bash "$ROOT/install.sh" >/dev/null 2>&1; bash "$ROOT/install.sh" >/dev/null 2>&1
+assert "foreign hook kept" test "$(hooks_n Stop my-own-hook)" -eq 1
+assert "no duplicate after re-runs" test "$(hooks_n Stop learn_on_stop.py)" -eq 1
+assert "other settings kept" grep -q '"model": "x"' "$S"
+cp "$S" "$TMP/settings.good"; printf '{broken' > "$S"
+assert "install survives invalid settings.json" bash "$ROOT/install.sh"
+assert "invalid settings.json left alone" test "$(cat "$S")" = "{broken"
+cp "$TMP/settings.good" "$S"
+
+echo "== hooks: opt-out is remembered"
+bash "$ROOT/install.sh" --no-hooks --no-auto-update >/dev/null 2>&1
+assert "--no-hooks removes stop hook" test "$(hooks_n Stop learn_on_stop.py)" -eq 0
+bash "$ROOT/install.sh" >/dev/null 2>&1
+assert "re-run keeps --no-hooks" test "$(hooks_n Stop learn_on_stop.py)" -eq 0
+assert "re-run keeps --no-auto-update" test "$(hooks_n SessionStart auto_update.sh)" -eq 0
+bash "$ROOT/install.sh" --hooks --auto-update >/dev/null 2>&1
+assert "--hooks restores" test "$(hooks_n Stop learn_on_stop.py)" -eq 1
+assert "--auto-update restores" test "$(hooks_n SessionStart auto_update.sh)" -eq 1
+
+echo "== hooks: /learn on stop"
+HK="$CLAUDE_HOME/learning-hub/hooks/learn_on_stop.py"
+W="$TMP/w/proj"; mkdir -p "$W/.agent" "$W/sub" "$TMP/w/plain"
+edit_line() { printf '{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"%s","input":{"file_path":"%s"}}]}}\n' "$1" "$2"; }
+edit_line Edit "$W/a.txt" > "$TMP/edit.jsonl"
+edit_line Read "$W/a.txt" > "$TMP/read.jsonl"
+edit_line Write "$TMP/elsewhere.txt" > "$TMP/outside.jsonl"
+{ cat "$TMP/edit.jsonl"; printf '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Skill","input":{"skill":"learn"}}]}}\n'; } > "$TMP/done.jsonl"
+{ cat "$TMP/edit.jsonl"; printf '{"type":"user","message":{"content":"<command-name>/learn</command-name>"}}\n'; } > "$TMP/typed.jsonl"
+stop() { # session cwd transcript [stop_hook_active]
+  printf '{"session_id":"%s","cwd":"%s","transcript_path":"%s","stop_hook_active":%s}' "$1" "$2" "$3" "${4:-false}" | python3 -I "$HK"; }
+assert "blocks after an edit" bash -c '[[ "$1" == *\"block\"*learn* ]]' _ "$(stop s1 "$W" "$TMP/edit.jsonl")"
+assert "only once per session" test -z "$(stop s1 "$W" "$TMP/edit.jsonl")"
+assert "finds .agent from a subdirectory" test -n "$(stop s2 "$W/sub" "$TMP/edit.jsonl")"
+assert "silent without edits" test -z "$(stop s3 "$W" "$TMP/read.jsonl")"
+assert "silent for edits outside the project" test -z "$(stop s4 "$W" "$TMP/outside.jsonl")"
+assert "silent without .agent" test -z "$(stop s5 "$TMP/w/plain" "$TMP/edit.jsonl")"
+assert "silent when /learn ran as skill" test -z "$(stop s6 "$W" "$TMP/done.jsonl")"
+assert "silent when /learn was typed" test -z "$(stop s7 "$W" "$TMP/typed.jsonl")"
+assert "silent inside a stop-hook loop" test -z "$(stop s8 "$W" "$TMP/edit.jsonl" true)"
+assert "bad input is not an error" bash -c 'echo nonsense | python3 -I "$1"' _ "$HK"
+
+echo "== update: re-run and auto-update"
+G() { git -c user.name=t -c user.email=t@t -c init.defaultBranch=main "$@"; }
+SRC="$TMP/src"; mkdir -p "$SRC"; (cd "$ROOT" && tar -cf - --exclude=.git .) | (cd "$SRC" && tar -xf -)
+G -C "$SRC" init -q; G -C "$SRC" add -A; G -C "$SRC" commit -qm one
+G clone -q "$SRC" "$TMP/clone"
+release() { echo "$1" > "$SRC/VERSION"; G -C "$SRC" commit -qam "$1"; }
+H2="$TMP/home2"
+in2() { HOME="$H2" CLAUDE_HOME="$H2/.claude" CLP_BIN_DIR="$H2/bin" CLP_NO_PULL="${NOPULL:-}" "$@"; }
+in2 bash "$TMP/clone/install.sh" >/dev/null 2>&1
+release 9.0.1
+in2 bash "$TMP/clone/install.sh" >"$TMP/up.log" 2>&1
+assert "re-run pulls the new version" grep -q '9.0.1' "$TMP/clone/VERSION"
+assert "re-run installs the new version" grep -q 'Platform 9.0.1' "$TMP/up.log"
+release 9.0.2
+echo dirty >> "$TMP/clone/README.md"
+in2 bash "$TMP/clone/install.sh" >/dev/null 2>&1
+assert "local changes block the pull" grep -q '9.0.1' "$TMP/clone/VERSION"
+G -C "$TMP/clone" checkout -q README.md
+auto="$H2/.claude/learning-hub/hooks/auto_update.sh"
+in2 bash "$auto" --run >/dev/null 2>&1
+assert "auto-update applies the new version" grep -q '9.0.2' "$TMP/clone/VERSION"
+release 9.0.3
+in2 bash "$auto" --run >/dev/null 2>&1
+assert "auto-update is rate limited" grep -q '9.0.2' "$TMP/clone/VERSION"
+in2 env CLP_UPDATE_INTERVAL=0 bash "$auto" --run >/dev/null 2>&1
+assert "auto-update runs again after the interval" grep -q '9.0.3' "$TMP/clone/VERSION"
+G -C "$TMP/clone" checkout -q --detach
+release 9.0.4
+in2 env CLP_UPDATE_INTERVAL=0 bash "$auto" --run >/dev/null 2>&1
+assert "pinned (detached) checkout is not moved" grep -q '9.0.3' "$TMP/clone/VERSION"
+assert "session-start hook returns silently" test -z "$(in2 bash "$auto" 2>&1)"
+
+echo "== update: one-line installer re-run"
+H3="$TMP/home3"; GC="$TMP/gitconfig"
+printf '[url "file://%s"]\n\tinsteadOf = https://github.com/t/clp.git\n' "$SRC" > "$GC"
+piped() { HOME="$H3" CLAUDE_HOME="$H3/.claude" CLP_BIN_DIR="$H3/bin" CLP_HOME="$H3/clp" CLP_REPO=t/clp \
+  CLP_NO_PULL="" GIT_CONFIG_GLOBAL="$GC" bash < "$SRC/install.sh"; }
+piped >/dev/null 2>&1; release 9.0.5; piped >/dev/null 2>&1
+assert "second run updates the clone" grep -q '9.0.5' "$H3/clp/VERSION"
+assert "clone stays on its branch" test "$(git -C "$H3/clp" symbolic-ref --short HEAD)" = "main"
+release 9.0.6; piped >/dev/null 2>&1
+assert "third run updates too" grep -q '9.0.6' "$H3/clp/VERSION"
+
+echo "== update: safety"
+cl="$TMP/clone"; again() { in2 env CLP_UPDATE_INTERVAL=0 bash "$auto" --run >"$TMP/auto.log" 2>&1; }
+G -C "$cl" checkout -q main; again
+agent="$H2/.claude/agents/reviewer.md"
+echo "UNFINISHED" >> "$cl/core/agents/reviewer.md"; G -C "$cl" commit -qam wip-local; again
+refute "unpushed commit is not installed" grep -q UNFINISHED "$agent"
+G -C "$cl" reset -q --hard '@{u}'
+G -C "$cl" checkout -q -b wip -t origin/main; echo "UNFINISHED" >> "$cl/core/agents/reviewer.md"; again
+refute "dirty work on another branch is not installed" grep -q UNFINISHED "$agent"
+G -C "$cl" checkout -q core/agents/reviewer.md
+echo UNFINISHED > "$cl/core/agents/draft.md"; G -C "$cl" checkout -q main; release 9.0.7; again
+assert "untracked draft is not installed" test ! -e "$H2/.claude/agents/draft.md"
+rm "$cl/core/agents/draft.md"
+echo '# changed by release' >> "$SRC/core/hooks/auto_update.sh"; sed -i.bak '2i\
+# a release that shifts every byte offset of the running updater' "$SRC/core/hooks/auto_update.sh"; rm "$SRC/core/hooks/auto_update.sh.bak"
+G -C "$SRC" commit -qam updater
+assert "updater survives replacing itself" again
+refute "no shell errors in the updater log" grep -qi 'error' "$TMP/auto.log"
+
+S3="$H3/.claude/settings.json"
+( cd "$H3/clp" && echo mine > mine.txt && G add mine.txt && G commit -qm mine )
+release 9.0.8; piped >"$TMP/piped.log" 2>&1
+assert "installer keeps local commits" test -f "$H3/clp/mine.txt"
+assert "installer says why it did not update" grep -qi 'not updated' "$TMP/piped.log"
+
+H4="$TMP/home4"; G -C "$SRC" tag v1
+tagged() { HOME="$H4" CLAUDE_HOME="$H4/.claude" CLP_BIN_DIR="$H4/bin" CLP_HOME="$H4/clp" CLP_REPO=t/clp \
+  CLP_REF="$1" CLP_NO_PULL="" GIT_CONFIG_GLOBAL="$GC" bash < "$SRC/install.sh"; }
+tagged v1 >/dev/null 2>&1; tagged main >/dev/null 2>&1
+assert "switching from a tag to a branch keeps updates working" git -C "$H4/clp" rev-parse --verify -q '@{u}'
+
+echo "== hooks: robustness"
+cmd_for() { python3 -I -c 'import json,sys
+d=json.load(open(sys.argv[1]))
+print(next(h["command"] for g in d["hooks"][sys.argv[2]] for h in g["hooks"] if sys.argv[3] in h["command"]))' "$@"; }
+for pair in "Stop learn_on_stop.py" "SessionStart auto_update.sh"; do
+  c="$(cmd_for "$S3" $pair)"; c="${c//learning-hub/gone}"
+  assert "missing ${pair#* } does not block the session" bash -c "$c" </dev/null
+done
+printf '{"env":{"A":"Zoë"}}' > "$S"; bash "$ROOT/install.sh" >/dev/null 2>&1
+assert "non-ascii settings stay readable" grep -q 'Zoë' "$S"
+sed -i.bak 's/"type": "command",/"type": "command", "timeout": 7,/' "$S"; rm "$S.bak"
+bash "$ROOT/install.sh" >/dev/null 2>&1
+assert "user timeout on our hook kept" grep -q '"timeout": 7' "$S"
+mkdir -p "$TMP/sub/subagents"; cp "$TMP/read.jsonl" "$TMP/sub.jsonl"; cp "$TMP/edit.jsonl" "$TMP/sub/subagents/agent-1.jsonl"
+assert "sees edits made by subagents" test -n "$(stop s9 "$W" "$TMP/sub.jsonl")"
 
 echo "== stack detection"
 mk() { mkdir -p "$TMP/p/$1"; }
@@ -134,12 +275,16 @@ bash "$ROOT/install.sh" >/dev/null 2>&1
 assert "custom stack survives update" test -f "$HOME/.claude/learning-hub/stacks.d/go/stack.yml"
 
 echo "== uninstall"
+printf '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"my-own-hook"}]}]}}\n' > "$S"; bash "$ROOT/install.sh" >/dev/null 2>&1
 bash "$ROOT/uninstall.sh" >"$TMP/un.log" 2>&1
 assert "agents removed" test ! -f "$CLAUDE_HOME/agents/orchestrator.md"
 assert "modified agent kept" test -f "$CLAUDE_HOME/agents/reviewer.md"
 assert "block removed" bash -c "! grep -q 'CLAUDE-SELF-LEARNING-PLATFORM:BEGIN' '$CLAUDE_HOME/CLAUDE.md'"
 assert "user CLAUDE.md content kept" grep -q 'my own rule' "$CLAUDE_HOME/CLAUDE.md"
 assert "clp link removed" test ! -e "$CLP"
+assert "hooks removed from settings" test "$(hooks_n Stop learn_on_stop.py)$(hooks_n SessionStart auto_update.sh)" = "00"
+assert "hook scripts removed" test ! -e "$HK"
+assert "foreign hook survives uninstall" test "$(hooks_n Stop my-own-hook)" -eq 1
 assert "knowledge kept" test -d "$HOME/.claude/learning-hub"
 assert "project .agent untouched" test -f "$P/.agent/project.yml"
 
