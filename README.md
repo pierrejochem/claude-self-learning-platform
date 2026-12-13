@@ -12,7 +12,7 @@ Supports **Rust, Kotlin, Java, TypeScript, React, Python** out of the box; add a
 curl -fsSL https://raw.githubusercontent.com/pierrejochem/claude-self-learning-platform/main/install.sh | bash
 ```
 
-Needs `bash`, and `git` (or `curl` + `tar`). Works on Linux and macOS. Fork? Set `CLP_REPO=youruser/claude-self-learning-platform`. Pin a version with `CLP_REF=v1.2.0`.
+Needs `bash`, and `git` (or `curl` + `tar`). Works on Linux and macOS. Fork? Set `CLP_REPO=youruser/claude-self-learning-platform`. Pin a version with `CLP_REF=v1.3.0`.
 
 ## Hooks and updates
 
