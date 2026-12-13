@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Claude Code Stop hook: ask once per session for /learn after project files changed.
+"""Claude Code Stop hook: ask once per session for /learn after substantial changes.
 
 Never fails a session: on any unexpected input it stays silent.
 """
@@ -40,7 +40,8 @@ def transcript_lines(transcript):
 
 
 def needs_learn(transcript, root):
-    edited = False
+    """A /learn turn re-reads the whole context, so ask only after substantial work."""
+    edits, files, failed = 0, set(), False
     for line in transcript_lines(transcript):
         try:
             content = json.loads(line)["message"]["content"]
@@ -51,7 +52,11 @@ def needs_learn(transcript, root):
                 return False
             continue
         for item in content:
-            if not isinstance(item, dict) or item.get("type") != "tool_use":
+            if not isinstance(item, dict):
+                continue
+            if item.get("type") == "tool_result" and item.get("is_error"):
+                failed = True
+            if item.get("type") != "tool_use":
                 continue
             name, args = item.get("name"), item.get("input") or {}
             if name == "Skill" and args.get("skill") == "learn":
@@ -59,8 +64,9 @@ def needs_learn(transcript, root):
             if name in EDIT_TOOLS:
                 path = args.get("file_path") or args.get("notebook_path")
                 if path and root in Path(path).resolve().parents:
-                    edited = True
-    return edited
+                    edits += 1
+                    files.add(path)
+    return len(files) >= 2 or edits >= 3 or (edits >= 1 and failed)
 
 
 def main():

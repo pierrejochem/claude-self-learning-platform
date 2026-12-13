@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0
+- `clp usage` and `/token-review`: token use across all projects, with proposals that need approval.
+- The `/learn` hook asks only after substantial work, to save the extra turn in small sessions.
+
 ## 1.1.1
 - Pinning a release older than 1.1.0 works again (`CLP_REF=v1.0.0`).
 - The auto-updater also sees untracked and ignored files hidden by git settings.

@@ -25,7 +25,7 @@ echo "== install"
 bash "$ROOT/install.sh" >"$TMP/install.log" 2>&1 || { cat "$TMP/install.log"; exit 1; }
 assert "clp linked" test -x "$CLP"
 for a in orchestrator architect developer reviewer learning-analyst; do assert "agent $a" test -f "$CLAUDE_HOME/agents/$a.md"; done
-for s in project-onboard learn retrospective knowledge-review cross-project-synthesis agent-evaluation; do assert "skill $s" test -f "$CLAUDE_HOME/skills/$s/SKILL.md"; done
+for s in project-onboard learn retrospective knowledge-review cross-project-synthesis agent-evaluation token-review; do assert "skill $s" test -f "$CLAUDE_HOME/skills/$s/SKILL.md"; done
 assert "global block" grep -q 'CLAUDE-SELF-LEARNING-PLATFORM:BEGIN' "$CLAUDE_HOME/CLAUDE.md"
 assert "doctor passes (claude binary may be absent)" bash -c "'$CLP' doctor | grep -v \"'claude' not on PATH\" | grep -q 'agent orchestrator'"
 
@@ -71,7 +71,10 @@ echo "== hooks: /learn on stop"
 HK="$CLAUDE_HOME/learning-hub/hooks/learn_on_stop.py"
 W="$TMP/w/proj"; mkdir -p "$W/.agent" "$W/sub" "$TMP/w/plain"
 edit_line() { printf '{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"%s","input":{"file_path":"%s"}}]}}\n' "$1" "$2"; }
-edit_line Edit "$W/a.txt" > "$TMP/edit.jsonl"
+{ edit_line Edit "$W/a.txt"; edit_line Edit "$W/b.txt"; } > "$TMP/edit.jsonl"
+edit_line Edit "$W/a.txt" > "$TMP/one.jsonl"
+{ edit_line Edit "$W/a.txt"; edit_line Edit "$W/a.txt"; edit_line Edit "$W/a.txt"; } > "$TMP/three.jsonl"
+{ cat "$TMP/one.jsonl"; printf '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t","is_error":true,"content":"tests failed"}]}}\n'; } > "$TMP/failed.jsonl"
 edit_line Read "$W/a.txt" > "$TMP/read.jsonl"
 edit_line Write "$TMP/elsewhere.txt" > "$TMP/outside.jsonl"
 { cat "$TMP/edit.jsonl"; printf '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Skill","input":{"skill":"learn"}}]}}\n'; } > "$TMP/done.jsonl"
@@ -80,6 +83,9 @@ stop() { # session cwd transcript [stop_hook_active]
   printf '{"session_id":"%s","cwd":"%s","transcript_path":"%s","stop_hook_active":%s}' "$1" "$2" "$3" "${4:-false}" | python3 -I "$HK"; }
 assert "blocks after an edit" bash -c '[[ "$1" == *\"block\"*learn* ]]' _ "$(stop s1 "$W" "$TMP/edit.jsonl")"
 assert "only once per session" test -z "$(stop s1 "$W" "$TMP/edit.jsonl")"
+assert "silent after one small edit" test -z "$(stop t1 "$W" "$TMP/one.jsonl")"
+assert "blocks after repeated edits" test -n "$(stop t2 "$W" "$TMP/three.jsonl")"
+assert "blocks after an edit plus a failure" test -n "$(stop t3 "$W" "$TMP/failed.jsonl")"
 assert "finds .agent from a subdirectory" test -n "$(stop s2 "$W/sub" "$TMP/edit.jsonl")"
 assert "silent without edits" test -z "$(stop s3 "$W" "$TMP/read.jsonl")"
 assert "silent for edits outside the project" test -z "$(stop s4 "$W" "$TMP/outside.jsonl")"
@@ -88,6 +94,60 @@ assert "silent when /learn ran as skill" test -z "$(stop s6 "$W" "$TMP/done.json
 assert "silent when /learn was typed" test -z "$(stop s7 "$W" "$TMP/typed.jsonl")"
 assert "silent inside a stop-hook loop" test -z "$(stop s8 "$W" "$TMP/edit.jsonl" true)"
 assert "bad input is not an error" bash -c 'echo nonsense | python3 -I "$1"' _ "$HK"
+
+echo "== usage analysis"
+U="$TMP/usage/.claude"; mkdir -p "$U/projects/-w-secretproj/s1/subagents" "$U/learning-hub"
+printf '{"enabledPlugins":{"busy@m":true,"idle@m":true,"off@m":false}}' > "$U/settings.json"
+python3 -I - "$U/projects/-w-secretproj" <<'EOT'
+import json, sys, datetime
+d = sys.argv[1]
+now = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
+def e(kind, content, ts=now, mid=None, usage=None, **extra):
+    m = {"role": kind, "content": content}
+    if mid: m["id"] = mid
+    if usage: m["usage"] = dict(zip(("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"), usage))
+    return json.dumps(dict(type=kind, timestamp=ts, cwd="/w/secretproj", message=m, **extra))
+use = lambda i, n, a: {"type": "tool_use", "id": i, "name": n, "input": a}
+main = [
+    e("assistant", [use("a", "Bash", {})], mid="m1", usage=(10, 60000, 0, 100)),
+    e("assistant", [use("b", "mcp__secrethost__run", {})], mid="m1", usage=(10, 60000, 0, 100)),  # same message, second block
+    e("user", [{"type": "tool_result", "tool_use_id": "a", "content": "x" * 90000}]),
+    e("assistant", [use("c", "Skill", {"skill": "busy:thing"})], mid="m2", usage=(10, 0, 200000, 100)),
+    e("user", [{"type": "text", "text": "Base directory for this skill: /h/skills/thing\n" + "y" * 5000}], isMeta=True),
+    json.dumps({"type": "api-request-blob", "message": {"content": [{"type": "text", "text": "Base directory for this skill: /h/skills/thing\n"}]}}),
+    e("assistant", [], ts="2000-01-01T00:00:00Z", mid="old", usage=(999999, 0, 0, 0)),
+    "not json",
+]
+open(d + "/s1.jsonl", "w").write("\n".join(main))
+img = {"type": "image", "source": {"type": "base64", "data": "A" * 400000}}
+open(d + "/s3.jsonl", "w").write("\n".join([
+    e("assistant", [use("r", "Read", {})], mid="h1", usage=(1, 100, 0, 0), entrypoint="sdk-ts"),
+    e("user", [{"type": "tool_result", "tool_use_id": "r", "content": [img, {"type": "text", "text": "z" * 10}]}])]))
+open(d + "/s2.jsonl", "w").write(main[0])  # resumed session copies history
+open(d + "/s1/subagents/agent-1.jsonl", "w").write(e("assistant", [], mid="s", usage=(5, 0, 1000, 7)))
+EOT
+usage() { HOME="$TMP/usage" CLAUDE_HOME="$U" "$CLP" usage "$@"; }
+usage > "$TMP/usage.txt" 2>&1
+assert "counts each message once" grep -Eq 'calls +4$' "$TMP/usage.txt"
+assert "sums output tokens" grep -Eq 'output +207$' "$TMP/usage.txt"
+assert "lists projects on screen" grep -q '/w/secretproj' "$TMP/usage.txt"
+assert "ranks tool results" grep -Eq 'Bash +90[0-9]{3}' "$TMP/usage.txt"
+assert "counts a skill load once" grep -Eq 'thing +1x' "$TMP/usage.txt"
+assert "names the unused plugin" grep -q 'idle@m' "$TMP/usage.txt"
+refute "used plugin not reported unused" grep -q 'busy@m' "$TMP/usage.txt"
+refute "disabled plugin not reported" grep -q 'off@m' "$TMP/usage.txt"
+assert "images are not counted as characters" grep -Eq 'Read +10$' "$TMP/usage.txt"
+assert "images counted separately" grep -Eq 'images +1$' "$TMP/usage.txt"
+assert "start context ignores automated sessions" grep -Eq 'start context +60010$' "$TMP/usage.txt"
+assert "automated sessions shown" grep -Eq 'automated +1 sessions, 101 tokens' "$TMP/usage.txt"
+refute "no proposal without --propose" bash -c "ls '$U'/learning-hub/proposals/usage-*"
+usage --propose >/dev/null 2>&1
+PR="$(ls "$U"/learning-hub/proposals/usage-*.md)"
+assert "proposal written for approval" grep -q 'status: proposed' "$PR"
+assert "proposal gives evidence" grep -q 'evidence:' "$PR"
+refute "proposal holds no project, host or plugin names" grep -Eq 'secretproj|secrethost|idle' "$PR"
+assert "settings untouched" grep -q '"idle@m":true' "$U/settings.json"
+refute "bad --days rejected" usage --days nope
 
 echo "== update: re-run and auto-update"
 G() { git -c user.name=t -c user.email=t@t -c init.defaultBranch=main "$@"; }
