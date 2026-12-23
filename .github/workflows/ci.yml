@@ -10,7 +10,7 @@ jobs:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Shell syntax
         run: |
           for f in install.sh uninstall.sh bin/clp lib/common.sh core/hooks/auto_update.sh tests/run.sh; do bash -n "$f"; done
@@ -19,6 +19,6 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: ShellCheck
         run: shellcheck -x -S warning install.sh uninstall.sh bin/clp lib/common.sh core/hooks/auto_update.sh tests/run.sh
